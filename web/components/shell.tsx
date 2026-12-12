@@ -1,0 +1,114 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+
+import type { AccountView } from "@/lib/account-types";
+import type { DeskBalance } from "@/lib/desk-balance";
+
+import { AccountButton, AccountProvider } from "./account";
+import { GameSearch } from "./game-search";
+import { Notes } from "./notes";
+import { WalletProvider } from "./wallet";
+
+const NAV = [
+  { href: "/", label: "Store" },
+  { href: "/dashboard", label: "Library" },
+  { href: "/market", label: "Market" },
+  { href: "/pool", label: "Swap" },
+  { href: "/publish", label: "Publish" },
+  { href: "/stake", label: "Stake" },
+  { href: "/dao", label: "DAO" },
+  { href: "/desk", label: "Buy PULP" },
+  { href: "/whitepaper", label: "White Paper" },
+];
+
+function Banner() {
+  const [line, setLine] = useState("Local devnet · reading Yano");
+
+  useEffect(() => {
+    let gone = false;
+    async function tick() {
+      try {
+        const response = await fetch("/api/devnet", { cache: "no-store" });
+        const body = (await response.json()) as {
+          online?: boolean;
+          slot?: number | null;
+          height?: number | null;
+          epoch?: number | null;
+        };
+        if (gone) return;
+        setLine(
+          body.online
+            ? `Yano devnet · slot ${body.slot ?? "—"} · block ${body.height ?? "—"} · epoch ${body.epoch ?? "—"} · not mainnet`
+            : "Yano is not answering on port 7070",
+        );
+      } catch {
+        if (!gone) setLine("Yano is not answering on port 7070");
+      }
+    }
+    void tick();
+    const timer = setInterval(() => void tick(), 15000);
+    return () => {
+      gone = true;
+      clearInterval(timer);
+    };
+  }, []);
+
+  return <p className="truncate bg-panel-2 px-4 py-1 text-[12px] text-muted">{line}</p>;
+}
+
+function NavLink({ href, label }: { href: string; label: string }) {
+  const pathname = usePathname();
+  const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+  return (
+    <Link
+      href={href}
+      className={`px-3 py-1.5 text-sm ${active ? "text-white shadow-[inset_0_-2px_0_#66c0f4]" : "text-muted hover:text-steam"}`}
+      aria-current={active ? "page" : undefined}
+    >
+      {label}
+    </Link>
+  );
+}
+
+export function Shell({
+  children,
+  initial,
+  account,
+}: {
+  children: React.ReactNode;
+  initial?: DeskBalance | null;
+  account?: AccountView;
+}) {
+  return (
+    <WalletProvider initial={initial}>
+      <AccountProvider initial={account}>
+        <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-steam focus:px-3 focus:py-2 focus:text-header">
+          Skip to content
+        </a>
+        <header className="sticky top-0 z-40 border-b border-black/50 bg-header">
+          <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-2 px-3">
+            <Link href="/" className="shrink-0 px-2 text-sm font-semibold tracking-wide text-white">
+              <span className="mr-2 inline-block h-2 w-2 rounded-sm bg-ok shadow-[0_0_10px_#beee11]" />
+              BIZARREPULP
+            </Link>
+            <nav className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto" aria-label="Catalog">
+              {NAV.map((item) => (
+                <NavLink key={item.href} {...item} />
+              ))}
+            </nav>
+            <GameSearch />
+            <Notes />
+            <AccountButton />
+          </div>
+          <Banner />
+        </header>
+        <main id="content" className="mx-auto max-w-[1440px] px-4 py-6 md:px-6">
+          {children}
+        </main>
+      </AccountProvider>
+    </WalletProvider>
+  );
+}

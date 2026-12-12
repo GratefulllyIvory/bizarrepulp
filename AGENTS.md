@@ -25,11 +25,12 @@ These invariants are what let the components compose. Preserve them in any chang
 ```
 bizarrepulp/
 ├── Justfile                    # Top-level task orchestration (build/test/clean)
-├── AGENTS.md / CLAUDE.md       # This guidance
+├── AGENTS.md                   # This guidance
 ├── .env                        # Shared connection vars (the .env seam)
 ├── on-chain/                   # Aiken — validators / smart-contract logic (produces the blueprint)
 ├── off-chain/                  # MeshJS — transaction building & submission
 ├── devnet/                     # Yaci DevKit — local throwaway chain
+├── web/                        # Next.js desk — local UI, not part of aggregated build/test
 ├── blueprint/                  # CIP-57 Plutus blueprint (plutus.json lands here after on-chain build)
 ├── spec/                       # Protocol specification (plain Markdown, not executed)
 └── README.md
@@ -71,11 +72,13 @@ A local throwaway chain for development and integration tests. Its `dev` is a **
 
 `spec/` holds the protocol's specification as plain Markdown: actors, assets, validators, transactions and invariants. It is the statement of intent the code is reviewed against. **Read the relevant spec before changing a validator or transaction, and update it in the same change.** If the code and the spec disagree, flag it rather than silently picking one.
 
-## The worked example
+## The protocol
 
-Every generated project ships the **same** worked example — a **gift card**: a one-shot minting policy that mints a unique token gated by a specific UTxO, plus a `redeem` validator that releases a locked gift when the token is burned. On- and off-chain sides share the same parameter ABI through the blueprint, which is why the project builds and its tests pass out of the box. Use it as the template for real logic; replace it, don't accrete around it. Its human-readable specification, when present, is under [`spec/`](spec/).
+The gift-card scaffold has been replaced by the PULP press: a fixed 330,000,000,000 supply, numbered game keys, a floor plus a constant-product pool, and a quarterly DAO. The human-readable specification is [`spec/protocol.md`](spec/protocol.md). Read it before changing a validator or a transaction, and update it in the same change.
 
-This project was generated with `--contracts-library` (**beta**): the `redeem` validator also reads a Settings UTxO from the [contracts-library](https://github.com/input-output-hk/contracts-library) as a reference input and refuses to release a gift card while its `pause_protocol` flag is `True`. On-chain it uses the `input-output-hk/contracts-library-aiken` package; off-chain it drives Settings through `@contracts-library/meshjs` (`just settings-init`, `just pause`, `just unpause` in `off-chain/`). The Settings validator is **not** in `blueprint/plutus.json`: it ships precompiled in `@contracts-library/meshjs`, so don't look for it in (or add it to) the on-chain component. Another off-chain tool could read this blueprint, but it would have to compile Settings from `contracts-library-aiken` and write the Settings and gift-card transactions itself. The library is pre-release and not audited; keep the Aiken and npm package versions pinned and bump them together, and expect breaking changes between v0.x releases.
+This project was generated with `--contracts-library` (**beta**). Every value-moving action reads a Settings UTxO from the [contracts-library](https://github.com/input-output-hk/contracts-library) as a reference input and fails while `pause_protocol` is `True`. On-chain it uses the `input-output-hk/contracts-library-aiken` package; off-chain it drives Settings through `@contracts-library/meshjs` (`just settings-init`, `just pause`, `just unpause` in `off-chain/`). The Settings validator is **not** in `blueprint/plutus.json`: it ships precompiled in `@contracts-library/meshjs`, so don't look for it in (or add it to) the on-chain component. The library is pre-release and not audited; keep the Aiken and npm package versions pinned and bump them together, and expect breaking changes between v0.x releases.
+
+The local desk lives in `web/`. Run it with `npm run dev` from that directory. It reads `INDEXER_URL` when set and otherwise talks to Yano at `http://localhost:7070/api/v1/`. It is not part of the aggregated `just build` / `just test` targets.
 
 ## Cardano knowledge: use cardano-dev-skills
 

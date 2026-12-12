@@ -1,0 +1,154 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-store: #1b2838;
+  --color-header: #171a21;
+  --color-panel: #16202d;
+  --color-panel-2: #0e1622;
+  --color-line: #2a475e;
+  --color-steam: #66c0f4;
+  --color-muted: #8f98a0;
+  --color-body: #c6d4df;
+  --color-pink: #fc72ff;
+  --color-ok: #beee11;
+  --font-sans: var(--font-inter), "Segoe UI", sans-serif;
+  --font-mono: var(--font-plex), ui-monospace, monospace;
+}
+
+html {
+  background: #1b2838;
+}
+
+body {
+  min-height: 100vh;
+  color: #c6d4df;
+  background:
+    radial-gradient(1100px 480px at 8% -12%, rgba(102, 192, 244, 0.22), transparent 58%),
+    radial-gradient(820px 420px at 96% -8%, rgba(252, 114, 255, 0.16), transparent 52%),
+    #1b2838;
+}
+
+.hero-stage {
+  position: relative;
+  overflow: hidden;
+  min-height: 460px;
+  border-radius: 8px;
+  box-shadow:
+    0 0 0 1px rgba(102, 192, 244, 0.35),
+    0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.hero-art {
+  display: block;
+  width: 100%;
+  height: 520px;
+  object-fit: cover;
+  object-position: center 28%;
+}
+
+.hero-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(10, 14, 22, 0.94) 0%, rgba(10, 14, 22, 0.72) 38%, rgba(10, 14, 22, 0.12) 68%),
+    linear-gradient(transparent 42%, rgba(10, 14, 22, 0.88));
+}
+
+.hero-copy {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  max-width: 640px;
+  padding: 28px;
+}
+
+.stat-tile {
+  border-radius: 8px;
+  border-top: 2px solid #66c0f4;
+  background: linear-gradient(180deg, rgba(102, 192, 244, 0.12), rgba(22, 32, 45, 0.4) 42%), #16202d;
+  padding: 16px;
+}
+
+.swap-stage {
+  position: relative;
+}
+
+.swap-stage::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  top: -48px;
+  right: -70px;
+  left: -70px;
+  height: 260px;
+  background:
+    radial-gradient(circle at 32% 50%, rgba(252, 114, 255, 0.55), transparent 58%),
+    radial-gradient(circle at 72% 42%, rgba(102, 192, 244, 0.4), transparent 52%);
+  filter: blur(6px);
+  pointer-events: none;
+}
+
+.swap-stage > * {
+  position: relative;
+  z-index: 1;
+}
+
+.capsule {
+  border-radius: 6px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.capsule:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 0 0 1px rgba(102, 192, 244, 0.7),
+    0 16px 32px rgba(0, 0, 0, 0.4);
+}
+
+.price-chip {
+  border-radius: 2px;
+  background: linear-gradient(180deg, #7cbf24, #4c6b22);
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e8ffb0;
+}
+
+.buy-box {
+  border-radius: 4px;
+  background:
+    linear-gradient(180deg, rgba(102, 192, 244, 0.16), transparent 28%),
+    #16202d;
+  box-shadow:
+    0 0 0 1px rgba(102, 192, 244, 0.35),
+    0 16px 36px rgba(0, 0, 0, 0.35);
+}
+
+.paper {
+  background:
+    radial-gradient(900px 240px at 0% 0%, rgba(102, 192, 244, 0.12), transparent 50%),
+    #101820;
+}
+
+::selection {
+  background: #66c0f4;
+  color: #171a21;
+}
+
+:focus-visible {
+  outline: 2px solid #66c0f4;
+  outline-offset: 2px;
+}
+
+input,
+button,
+textarea {
+  font: inherit;
+}
+
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  margin: 0;
+}

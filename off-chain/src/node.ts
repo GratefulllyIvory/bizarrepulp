@@ -1,15 +1,19 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import http from "node:http";
 
 import { config as loadDotenv } from "dotenv";
 import {
+  applyCborEncoding,
   BlockfrostProvider,
   customNetwork,
   MeshWallet,
+  resolveScriptHash,
+  resolveScriptRef,
+  type LanguageVersion,
   type NetworkInput,
   YaciProvider,
 } from "@meshsdk/core";
 
-import { GiftCardContract } from "./contract.js";
 import { chainTime, ProtocolSettings, type SettingsDeployment } from "./settings.js";
 
 // Node-only helpers: reading configuration from the environment, persisting the
@@ -110,20 +114,97 @@ export function loadEnv(
 export function createProvider(config: ProviderConfig): ChainProvider {
   if (config.kind === "yaci") {
     // Two-arg form wires up the faucet/topup admin API when available.
-    return config.adminUrl
+    const provider = config.adminUrl
       ? new YaciProvider(config.url, config.adminUrl)
       : new YaciProvider(config.url);
+    return prepareYaciProvider(provider);
   }
   // A URL (not a project id) selects Mesh's custom-endpoint mode.
   return new BlockfrostProvider(config.url);
+}
+
+const SCRIPT_VERSIONS = ["V3", "V2", "V1"] as const satisfies readonly LanguageVersion[];
+const scriptRefByHash = new Map<string, string>();
+
+/**
+ * Yano serves a reference script's bytes at `/scripts/{hash}/cbor` and names
+ * the hash on each output, but it does not serve `/scripts/{hash}`. Mesh asks
+ * that route for the language, then throws, and an address query that touches
+ * one such output comes back empty. Fill the script bytes in before that.
+ */
+async function yanoScriptRef(provider: YaciProvider, hash: string): Promise<string | undefined> {
+  const key = hash.toLowerCase();
+  const cached = scriptRefByHash.get(key);
+  if (cached) return cached;
+  let body: { cbor?: unknown };
+  try {
+    body = await provider.get(`scripts/${key}/cbor`);
+  } catch {
+    return undefined;
+  }
+  const cbor = typeof body?.cbor === "string" ? body.cbor : "";
+  if (cbor === "") return undefined;
+  const codes = [cbor];
+  try {
+    const wrapped = applyCborEncoding(cbor);
+    if (wrapped !== cbor) codes.push(wrapped);
+  } catch {
+    // The endpoint already returned bytes Mesh can try as they stand.
+  }
+  for (const version of SCRIPT_VERSIONS) {
+    for (const code of codes) {
+      try {
+        if (resolveScriptHash(code, version) !== key) continue;
+        const scriptRef = resolveScriptRef({ code, version });
+        scriptRefByHash.set(key, scriptRef);
+        return scriptRef;
+      } catch {
+        // This wrapping is not a script of that version.
+      }
+    }
+  }
+  return undefined;
+}
+
+type ScriptOutput = {
+  reference_script_hash?: string | null;
+  script_ref?: string | null;
+};
+
+/**
+ * Teach a Yaci provider to read Yano reference scripts. Safe to call once;
+ * a second call wraps the method again and still resolves.
+ */
+export function prepareYaciProvider(provider: YaciProvider): YaciProvider {
+  const host = provider as unknown as {
+    toUTxO: (output: ScriptOutput, hash: string) => Promise<unknown>;
+    _axiosInstance?: { defaults: { timeout?: number; httpAgent?: http.Agent } };
+    _adminAxiosInstance?: { defaults: { timeout?: number; httpAgent?: http.Agent } };
+  };
+  // A kept-alive indexer call has stalled block production until every socket
+  // from this process closed. Close each call, and do not let one sit open.
+  for (const client of [host._axiosInstance, host._adminAxiosInstance]) {
+    if (!client) continue;
+    client.defaults.timeout = 20_000;
+    client.defaults.httpAgent = new http.Agent({ keepAlive: false });
+  }
+  const original = host.toUTxO.bind(provider);
+  host.toUTxO = async (output, hash) => {
+    if (output?.reference_script_hash && !output.script_ref) {
+      const scriptRef = await yanoScriptRef(provider, String(output.reference_script_hash));
+      if (scriptRef) output = { ...output, script_ref: scriptRef };
+    }
+    return original(output, hash);
+  };
+  return provider;
 }
 
 /**
  * The network to build for. A public network is known by name. A local
  * devnet is described as a `customNetwork` with its own slot clock (it
  * restarts with a new genesis): its slot length and epoch length from the
- * indexer's `/genesis` when it serves one (else 1 s slots), and its start from
- * the latest block's time and slot.
+ * indexer's `/genesis` when it serves one (else measured, falling back to
+ * 1 s slots), and its start from the latest block's time and slot.
  */
 export async function resolveNetwork(
   env: GiftCardEnv,
@@ -134,24 +215,45 @@ export async function resolveNetwork(
   let slotLengthMs = 1000;
   let epochLength = 432000;
   let magic: number | undefined;
+  let reportedSlot = Number.NaN;
   try {
     const genesis = await provider.get("genesis");
-    if (Number(genesis?.slot_length) > 0) slotLengthMs = Number(genesis.slot_length) * 1000;
+    reportedSlot = Number(genesis?.slot_length);
     if (Number(genesis?.epoch_length) > 0) epochLength = Number(genesis.epoch_length);
     if (Number.isSafeInteger(genesis?.network_magic)) magic = genesis.network_magic;
   } catch {
     // No genesis endpoint (Yaci Store): keep the devnet default of 1 s slots.
   }
-  const block = await provider.get("blocks/latest");
+
+  const first = await provider.get("blocks/latest");
+  let block = first;
+  if (reportedSlot > 0) {
+    slotLengthMs = Math.round(reportedSlot * 1000);
+  } else {
+    // Some devnets publish slot_length 0 when the real length is a fraction
+    // of a second (Yano's default is 0.2s). Measure it from the chain.
+    await new Promise((resolve) => setTimeout(resolve, 8000));
+    block = await provider.get("blocks/latest");
+    const dSlot = Number(block?.slot) - Number(first?.slot);
+    const dSec = Number(block?.time) - Number(first?.time);
+    if (dSlot > 0 && dSec > 0) {
+      slotLengthMs = Math.max(50, Math.round((dSec * 1000) / dSlot / 50) * 50);
+    }
+  }
+
   const slot = Number(block?.slot);
   const time = Number(block?.time);
   if (!Number.isFinite(slot) || !Number.isFinite(time)) {
     throw new Error("The devnet returned no latest block to derive its slot timing");
   }
+  // Blockfrost-style block times are whole seconds. A sub-second slot then
+  // lands short of a genesis aligned to a second; add that remainder back.
+  let systemStart = time * 1000 - slot * slotLengthMs;
+  if (time < 1e12) systemStart += (slot * slotLengthMs) % 1000;
   return customNetwork({
     name: "devnet",
     magic,
-    systemStart: time * 1000 - slot * slotLengthMs,
+    systemStart,
     slotLengthMs,
     epochLength,
   });
@@ -200,32 +302,23 @@ export async function createWalletFromEnv(env: GiftCardEnv): Promise<{
 }
 
 /**
- * Wire up the provider, the wallet, the Settings instance in `deployment`, and
- * a GiftCardContract gated by it. Backend convenience; a frontend constructs
- * ProtocolSettings / GiftCardContract directly with its own wallet.
+ * Wire up the provider, the wallet, and the Settings instance in `deployment`.
+ * Frontends construct ProtocolSettings directly with their own wallet.
  */
-export async function createGiftCardContractFromEnv(options: {
+export async function connectSettings(options: {
   env: GiftCardEnv;
   deployment: SettingsDeployment;
 }): Promise<{
-  contract: GiftCardContract;
   settings: ProtocolSettings;
   wallet: MeshWallet;
   provider: ChainProvider;
+  network: NetworkInput;
 }> {
   const { env, deployment } = options;
   const { wallet, provider } = await createWalletFromEnv(env);
   const network = await resolveNetwork(env, provider);
-
   const settings = new ProtocolSettings({ provider, wallet, network, deployment });
-  const contract = new GiftCardContract({
-    provider,
-    network,
-    wallet,
-    settings: settings.ref,
-  });
-
-  return { contract, settings, wallet, provider };
+  return { settings, wallet, provider, network };
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -237,17 +330,55 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * serve a tx before its address index catches up, and the next command would
  * see a stale wallet.
  */
+/** One indexer GET with no connection pool. A kept-alive call has stalled block production. */
+export function indexerJson(path: string, timeoutMs = 8_000): Promise<{ status: number; body: unknown }> {
+  const base = (process.env.INDEXER_URL ?? "").trim();
+  if (base === "") return Promise.reject(new Error("INDEXER_URL is not set"));
+  const url = `${base}${path.replace(/^\//, "")}`;
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, { agent: false, headers: { connection: "close" } }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      res.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        let body: unknown = null;
+        if (text !== "") {
+          try {
+            body = JSON.parse(text);
+          } catch {
+            body = text;
+          }
+        }
+        resolve({ status: res.statusCode ?? 0, body });
+      });
+    });
+    req.setTimeout(timeoutMs, () => req.destroy(new Error("indexer timeout")));
+    req.on("error", reject);
+  });
+}
+
+async function txIndexed(txHash: string): Promise<boolean> {
+  if ((process.env.INDEXER_URL ?? "").trim() === "") return false;
+  const { status, body } = await indexerJson(`txs/${txHash}`);
+  if (status !== 200) return false;
+  const block = (body as { block?: unknown })?.block;
+  return typeof block === "string" && block !== "";
+}
+
 export async function waitForTx(
   provider: ChainProvider,
   txHash: string,
   address?: string,
   timeoutMs = 180_000,
 ): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
+  const started = Date.now();
+  const deadline = started + timeoutMs;
+  let noted = false;
   while (Date.now() < deadline) {
     try {
+      const indexed = await txIndexed(txHash);
       if (
-        (await provider.fetchUTxOs(txHash)).length > 0 &&
+        indexed &&
         (address === undefined ||
           (await provider.fetchAddressUTxOs(address)).some((u) => u.input.txHash === txHash))
       )
@@ -255,7 +386,13 @@ export async function waitForTx(
     } catch {
       // not indexed yet
     }
-    await wait(2000);
+    if (!noted && Date.now() - started > 20_000) {
+      console.log(`still waiting for ${txHash}`);
+      noted = true;
+    }
+    // Leave the indexer idle for a moment. A steady poll has stalled production
+    // until this process closed its sockets.
+    await wait(Date.now() - started > 15_000 ? 8_000 : 2_000);
   }
   throw new Error(`tx ${txHash} was not confirmed in time`);
 }

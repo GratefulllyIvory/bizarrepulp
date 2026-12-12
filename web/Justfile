@@ -1,0 +1,6 @@
+# Local desk. Not part of the aggregated root build.
+dev:
+    npm run dev
+
+build:
+    npm run build

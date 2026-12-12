@@ -9,6 +9,7 @@ import {
   networkConfig,
   type NetworkInput,
   resolveScriptHash,
+  timeAt,
   toMeshUtxo,
   TxBuilder,
   type TxWallet,
@@ -26,7 +27,7 @@ import {
   settingsTypedScript,
 } from "@contracts-library/meshjs";
 
-import { findSettingsUtxo, type GiftCardProvider, type SettingsRef } from "./contract.js";
+import { findSettingsUtxo, type AppProvider, type SettingsRef } from "./contract.js";
 
 // Version note: @contracts-library/meshjs (package.json) ships the Settings
 // validator that the on-chain code reads through contracts-library-aiken
@@ -47,6 +48,36 @@ import { findSettingsUtxo, type GiftCardProvider, type SettingsRef } from "./con
  * (about 20 s on public networks) plus submission; apply waits for it to end.
  */
 export const PROPOSE_TTL_MS = 180_000;
+
+/**
+ * Plutus rejects a TTL at or past the next epoch boundary. Public epochs are
+ * days long, so 3 minutes always fits. This devnet's epoch is 4 minutes, and
+ * the suite reaches the pause with less than 3 minutes left.
+ */
+async function proposeWindow(
+  provider: AppProvider,
+  network: NetworkInput,
+  now?: number,
+): Promise<{ validFrom: number; ttlMs: number }> {
+  let epochLength = 1200;
+  try {
+    const genesis = await provider.get("genesis");
+    if (Number(genesis?.epoch_length) > 0) epochLength = Number(genesis.epoch_length);
+  } catch {
+    // The devnet default is 1,200 slots.
+  }
+  for (;;) {
+    const validFrom = now ?? (await chainTime(provider));
+    const block = await provider.get("blocks/latest");
+    const tip = Number(block?.slot);
+    if (!Number.isFinite(tip)) return { validFrom, ttlMs: PROPOSE_TTL_MS };
+    const horizon = (Math.floor(tip / epochLength) + 1) * epochLength;
+    const roomMs = timeAt(network, horizon) - validFrom - 1_000;
+    if (roomMs >= 20_000) return { validFrom, ttlMs: Math.min(PROPOSE_TTL_MS, roomMs) };
+    now = undefined;
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+}
 
 /**
  * The chain's "now": the latest block's time (POSIX ms). Validity ranges built
@@ -182,7 +213,7 @@ export type SettingsInput = {
    * Reads chain state (UTxOs, protocol parameters, cost models) and submits.
    * Give the wallet the same provider object (see `GiftCardProvider`).
    */
-  provider: GiftCardProvider;
+  provider: AppProvider;
   /** The wallet that pays, signs, and holds the key that may change Settings. */
   wallet: TxWallet;
   /**
@@ -270,12 +301,12 @@ export class ProtocolSettings {
     paused: boolean,
     now?: number,
   ): Promise<{ built: BuiltTx; applyAfter: number }> {
-    const validFrom = now ?? (await chainTime(this.input.provider));
+    const opened = await proposeWindow(this.input.provider, this.input.network, now);
     const { utxo, datum } = await this.fetch();
     const timing = {
-      validFrom,
+      validFrom: opened.validFrom,
       applyDelay: this.deployment.applyDelay,
-      ttlMs: PROPOSE_TTL_MS,
+      ttlMs: opened.ttlMs,
     };
     const parts = proposeParts({
       ...timing,
