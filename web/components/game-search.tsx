@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { byOrigin, matchesTitle } from "@/lib/search";
+import { matchesTitle, oneEach } from "@/lib/search";
 
 type GameHit = { title: string; hash: string; tx?: string; slot?: number | null; outputIndex?: number | null };
 
@@ -15,7 +15,7 @@ export function GameSearch() {
   const [games, setGames] = useState<GameHit[] | null>(null);
   const [open, setOpen] = useState(false);
   const typed = query.trim();
-  const matches = typed && games ? byOrigin(games.filter((game) => matchesTitle(game.title, game.hash, typed))).slice(0, 8) : [];
+  const matches = typed && games ? oneEach(games.filter((game) => matchesTitle(game.title, game.hash, typed))).slice(0, 8) : [];
 
   useEffect(() => {
     function close(event: MouseEvent) {

@@ -2,9 +2,11 @@ import { mConStr0, serializeData } from "@meshsdk/core";
 import { settingsDatumToData } from "@contracts-library/meshjs";
 import { describe, expect, it } from "vitest";
 
+import { MAINNET_PAYEE_ADDRESS, MAINNET_PAYEE_PKH } from "./payee.js";
 import {
   decodeSettings,
   protocolSettingsData,
+  resolveAuthKeyHash,
   type SettingsDeployment,
   settingsRefFor,
 } from "./settings.js";
@@ -59,6 +61,19 @@ describe("ProtocolSettings off-chain", () => {
       "Mesh",
     );
     expect(decodeSettings(cbor).state).toEqual({ paused: false, pending: null });
+  });
+
+  it("keeps the paying wallet as the pause key when none is given", () => {
+    expect(resolveAuthKeyHash(undefined, MAINNET_PAYEE_ADDRESS)).toBe(MAINNET_PAYEE_PKH);
+  });
+
+  it("uses an explicit pause key instead of the paying wallet", () => {
+    const council = "11".repeat(28);
+    expect(resolveAuthKeyHash(council, MAINNET_PAYEE_ADDRESS)).toBe(council);
+  });
+
+  it("rejects a pause key that is not 28 bytes", () => {
+    expect(() => resolveAuthKeyHash("abcd", MAINNET_PAYEE_ADDRESS)).toThrow(/28 bytes/);
   });
 
   it("rejects a value that is not a ProtocolSettings record", () => {

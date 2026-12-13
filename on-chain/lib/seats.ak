@@ -170,8 +170,8 @@ pub fn winning_pool(seed: ByteArray, seat: Int, revealed: List<Drawn>, seated: L
 
 pub fn apply_fill(seats: List<Slot>, index: Int, pool_id: ByteArray, seed: ByteArray, revealed: List<Drawn>) -> List<Slot> {
   expect bytearray.length(seed) == 32
-  expect index == lowest_drawing(seats)
-  expect Drawing = slot_at(seats, index)
+  expect index == lowest_open(seats)
+  expect True = open_for_lottery(slot_at(seats, index))
   expect pool_id == winning_pool(seed, index, revealed, seated_ids(seats))
   let pay = pay_of(revealed, pool_id)
   replace_slot(seats, index, Filled { pool_id, pay_pkh: Some(pay) })
@@ -186,13 +186,17 @@ pub fn seated_ids(seats: List<Slot>) -> List<ByteArray> {
   })
 }
 
-fn lowest_drawing(seats: List<Slot>) -> Int {
-  lowest(seats, 0, fn(slot) {
-    when slot is {
-      Drawing -> True
-      _ -> False
-    }
-  })
+/// An empty seat is already in the lottery. So is a seat a pool left behind.
+fn open_for_lottery(slot: Slot) -> Bool {
+  when slot is {
+    Empty -> True
+    Drawing -> True
+    Filled { .. } -> False
+  }
+}
+
+fn lowest_open(seats: List<Slot>) -> Int {
+  lowest(seats, 0, open_for_lottery)
 }
 
 fn best(seed: ByteArray, seat: Int, revealed: List<Drawn>, seated: List<ByteArray>, champ: Option<ByteArray>) -> Option<ByteArray> {
@@ -367,6 +371,19 @@ test fill_rejects_a_non_winner() fail {
   let win = winning_pool(seed, 0, revealed, [])
   let loser = if win == id_a { id_b } else { id_a }
   expect apply_fill(seats, 0, loser, seed, revealed) == seats
+}
+
+test fill_takes_the_empty_seat_without_a_prior_opening() {
+  let id_a = #"11111111111111111111111111111111111111111111111111111111"
+  let id_b = #"22222222222222222222222222222222222222222222222222222222"
+  let pay = #"33333333333333333333333333333333333333333333333333333333"
+  let revealed = [Drawn { pool_id: id_a, pay_pkh: pay }, Drawn { pool_id: id_b, pay_pkh: pay }]
+  let seed = lottery_seed([#"aa", #"bb"])
+  let seats = opening_seats()
+  let win = winning_pool(seed, 9, revealed, seated_ids(seats))
+  let next = apply_fill(seats, 9, win, seed, revealed)
+  expect Filled { pool_id, pay_pkh: Some(got) } = slot_at(next, 9)
+  pool_id == win && got == pay
 }
 
 test fill_writes_the_winning_pool() {

@@ -208,13 +208,25 @@ function paymentKeyHash(address: string): string {
   return pubKeyHash;
 }
 
+/**
+ * The key that may pause the protocol. An explicit hash lets one wallet pay
+ * while a different key holds the pause. With no hash, the payer is the key.
+ */
+export function resolveAuthKeyHash(override: string | undefined, changeAddress: string): string {
+  const authKeyHash = (override ?? paymentKeyHash(changeAddress)).toLowerCase();
+  if (!/^[0-9a-f]{56}$/.test(authKeyHash)) {
+    throw new Error("launchSettings: authKeyHash must be 28 bytes of hex");
+  }
+  return authKeyHash;
+}
+
 export type SettingsInput = {
   /**
    * Reads chain state (UTxOs, protocol parameters, cost models) and submits.
    * Give the wallet the same provider object (see `GiftCardProvider`).
    */
   provider: AppProvider;
-  /** The wallet that pays, signs, and holds the key that may change Settings. */
+  /** The wallet that pays and signs. It is the pause key unless launchSettings gets authKeyHash. */
   wallet: TxWallet;
   /**
    * "preview", "preprod", "mainnet", or a devnet's `customNetwork(...)` (see
@@ -225,21 +237,22 @@ export type SettingsInput = {
 };
 
 /**
- * Build the transaction that launches a new Settings instance owned by the
- * wallet's key: it spends a wallet UTxO as the one-shot seed, mints the settings
- * NFT and locks it with `{ pause_protocol: paused }`. Returns the built, UNSIGNED
- * transaction (`await built.sign()` then `await built.submit()`) and the
- * deployment to persist once it is submitted.
+ * Build the transaction that launches a new Settings instance. The paying
+ * wallet spends a UTxO as the one-shot seed, mints the settings NFT, and locks
+ * it with `{ pause_protocol: paused }`. Pass `authKeyHash` when the pause key
+ * is not the payer. Returns the built, UNSIGNED transaction
+ * (`await built.sign()` then `await built.submit()`) and the deployment to
+ * persist once it is submitted.
  */
 export async function launchSettings(
-  input: SettingsInput & { applyDelay?: number; paused?: boolean },
+  input: SettingsInput & { applyDelay?: number; paused?: boolean; authKeyHash?: string },
 ): Promise<{ built: BuiltTx; deployment: SettingsDeployment }> {
   const builder = new TxBuilder({ network: input.network, provider: input.provider });
   const { utxos, changeAddress } = await builder.readPayer(input.wallet);
   const seed = utxos[0];
   if (seed === undefined) throw new Error("No UTxOs found in wallet");
 
-  const authKeyHash = paymentKeyHash(changeAddress);
+  const authKeyHash = resolveAuthKeyHash(input.authKeyHash, changeAddress);
   const deployment: SettingsDeployment = {
     seedUtxo: { txHash: seed.txHash, outputIndex: seed.outputIndex },
     authKeyHash,

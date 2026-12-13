@@ -3,15 +3,24 @@
 import { useState } from "react";
 
 import type { ClaimPacket, RuleDraft } from "@/lib/claim-desk";
+import { purchasableMin, splitWarnings, weightTotal, type Weights } from "@/lib/dao-splits";
+import { oneEach } from "@/lib/search";
+import type { SeatCard } from "@/lib/seat-view";
+
+import { StakeBoard } from "./stake-board";
 
 type Game = { hash: string; title: string };
 
 export function RulesDesk({
   lane,
   drafts,
+  seats,
+  splits,
 }: {
   lane: "datum" | "stake";
   drafts: RuleDraft[];
+  seats: SeatCard[];
+  splits: Weights;
 }) {
   const [view, setView] = useState<"open" | "propose">("open");
   const rows = drafts.filter((item) => item.lane === lane);
@@ -32,7 +41,7 @@ export function RulesDesk({
           </ul>
         )
       ) : (
-        <RuleForm lane={lane} />
+        lane === "stake" ? <StakeBoard seats={seats} mode="proposals" /> : <DatumForm splits={splits} />
       )}
     </div>
   );
@@ -128,39 +137,39 @@ function Pair({
   );
 }
 
-function RuleForm({ lane }: { lane: "datum" | "stake" }) {
-  const [kind, setKind] = useState(lane === "datum" ? "setClaims" : "issueStake");
-  const [detail, setDetail] = useState("");
+function DatumForm({ splits }: { splits: Weights }) {
+  const [kind, setKind] = useState<"setSplits" | "migrate">("setSplits");
+  const [weights, setWeights] = useState<Weights>(splits);
+  const [hash, setHash] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const choices = lane === "datum"
-    ? [
-        ["setClaims", "Free claim"],
-        ["setSplits", "Spent-token splits"],
-        ["migrate", "Migrate the script"],
-      ]
-    : [
-        ["issueStake", "Pay seated pools"],
-        ["redraw", "Redraw one seat"],
-        ["append", "Append an empty seat"],
-      ];
+  const total = weightTotal(splits);
+  const warnings = splitWarnings(splits, weights);
+  const legal = warnings.length === 0;
+  const choices = [
+    ["setSplits", "Spent-token splits"],
+    ["migrate", "Migrate the script"],
+  ] as const;
   return (
     <form
-      className="max-w-xl space-y-2"
+      className="w-full space-y-3 rounded-md bg-panel p-4"
       onSubmit={(event) => {
         event.preventDefault();
-        const label = `${choices.find((item) => item[0] === kind)?.[1] ?? kind}: ${detail.trim()}`;
         setBusy(true);
         setMessage(null);
         void fetch("/api/dao/rules", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ lane, kind, label }),
+          body: JSON.stringify({
+            lane: "datum",
+            kind,
+            splits: weights,
+            migrate: { hash },
+          }),
         })
           .then(async (response) => {
             const body = (await response.json()) as { title?: string };
             setMessage(body.title ?? "The proposal was not saved.");
-            if (response.ok) setDetail("");
           })
           .catch(() => setMessage("The proposal was not saved."))
           .finally(() => setBusy(false));
@@ -173,14 +182,41 @@ function RuleForm({ lane }: { lane: "datum" | "stake" }) {
           </button>
         ))}
       </div>
-      <textarea
-        value={detail}
-        onChange={(event) => setDetail(event.target.value)}
-        rows={3}
-        placeholder={lane === "datum" ? "The new claim setting, the four split weights, or the script hash" : "The PULP amount, or the seat index"}
-        className="w-full rounded-md border border-line bg-panel-2 px-3 py-2 text-sm text-white"
-      />
-      <button type="submit" disabled={busy} className="rounded-md bg-white/10 px-4 py-2 text-sm font-semibold text-white">
+      {kind === "setSplits" ? (
+        <>
+          <p className="text-sm text-body">
+            Each slider moves on its own. A proposal is saved only when the four weights add up to {total}, purchasable stays at least {purchasableMin(splits)} and does not fall, and a cut in rewards is matched by at least the same rise in purchasable. DAO, stake, and rewards stay at 0 or more. The mint supply shares on the funding tab are a different record.
+          </p>
+          <SplitSlider label="Purchasable" value={weights.purchasable} min={0} max={total} onChange={(value) => setWeights((current) => ({ ...current, purchasable: value }))} />
+          <SplitSlider label="Rewards" value={weights.rewards} min={0} max={total} onChange={(value) => setWeights((current) => ({ ...current, rewards: value }))} />
+          <SplitSlider label="DAO" value={weights.dao} min={0} max={total} onChange={(value) => setWeights((current) => ({ ...current, dao: value }))} />
+          <SplitSlider label="Stake" value={weights.stake} min={0} max={total} onChange={(value) => setWeights((current) => ({ ...current, stake: value }))} />
+          <p className="font-mono text-xs text-muted">
+            {weights.purchasable}/{weights.dao}/{weights.stake}/{weights.rewards}, total {weightTotal(weights)}
+          </p>
+          {legal ? (
+            <p className="text-sm text-body">This mix can be proposed.</p>
+          ) : (
+            <ul className="space-y-1 text-sm text-pink">
+              {warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          )}
+        </>
+      ) : null}
+      {kind === "migrate" ? (
+        <>
+          <p className="text-sm text-body">
+            A passed migration names the next protocol script, 28 bytes of hex. The council key has to sign it. It does not change the supply shares.
+          </p>
+          <label className="block text-xs text-muted">
+            Script hash
+            <input value={hash} onChange={(event) => setHash(event.target.value.trim())} className="mt-1 w-full rounded-md border border-line bg-panel-2 px-3 py-2 font-mono text-sm text-white" />
+          </label>
+        </>
+      ) : null}
+      <button type="submit" disabled={busy || (kind === "setSplits" && !legal) || (kind === "migrate" && !/^[0-9a-fA-F]{56}$/.test(hash))} className="rounded-md bg-white/10 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
         {busy ? "Saving…" : "Save proposal"}
       </button>
       {message ? <p className="text-sm text-body">{message}</p> : null}
@@ -188,8 +224,47 @@ function RuleForm({ lane }: { lane: "datum" | "stake" }) {
   );
 }
 
+function SplitSlider({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (value: number) => void;
+}) {
+  const hi = Math.max(min, max);
+  const shown = Math.min(hi, Math.max(min, value));
+  return (
+    <div className="text-xs text-muted">
+      <span className="flex justify-between">
+        <span>{label}</span>
+        <span className="font-mono text-white">{shown}</span>
+      </span>
+      <input
+        type="range"
+        aria-label={label}
+        min={min}
+        max={hi}
+        step={1}
+        value={shown}
+        onChange={(event) => onChange(Number(event.currentTarget.value))}
+        className="mt-2 block h-8 w-full cursor-pointer accent-[#66c0f4]"
+      />
+      <span className="mt-1 block font-mono text-[11px] text-muted">
+        {min} to {hi}
+      </span>
+    </div>
+  );
+}
+
 function ClaimForm({ games }: { games: Game[] }) {
-  const [gameHash, setGameHash] = useState(games[0]?.hash ?? "");
+  const choices = oneEach(games);
+  const [gameHash, setGameHash] = useState(choices[0]?.hash ?? "");
   const [justification, setJustification] = useState("");
   const [bounty, setBounty] = useState("0");
   const [files, setFiles] = useState<File[]>([]);
@@ -227,8 +302,8 @@ function ClaimForm({ games }: { games: Game[] }) {
       <label className="block text-xs text-muted">
         Game
         <select value={gameHash} onChange={(event) => setGameHash(event.target.value)} className="mt-1 w-full rounded-md border border-line bg-panel-2 px-3 py-2 text-sm text-white">
-          {games.length === 0 ? <option value="">No game on this press</option> : null}
-          {games.map((game) => (
+          {choices.length === 0 ? <option value="">No game on this press</option> : null}
+          {choices.map((game) => (
             <option key={game.hash} value={game.hash}>
               {game.title}
             </option>

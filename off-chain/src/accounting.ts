@@ -10,18 +10,18 @@ export const SUPPLY = pulp(330_000_000_000n);
 /** Discretionary treasury. The free claim keeps its own opening bucket. */
 export const PLATFORM0 = pulp(177_870_000_000n);
 export const DAO0 = pulp(3_630_000_000n);
-export const FREE0 = pulp(49_500_000_000n);
-export const PURCHASABLE0 = pulp(33_000_000_000n);
+export const FREE0 = pulp(3_000_000n);
+/** 33_000_000_000 plus half of the 49_497_000_000 moved out of the free claim. */
+export const PURCHASABLE0 = pulp(57_748_500_000n);
 /** Stake opening after 2% of supply moves to the reward pool and the locked-pool set-aside. */
 export const STAKE0 = pulp(49_490_000_000n);
-/** Opening reward pool. 3% from the free claim and 2% from stake. */
-export const REWARD0 = pulp(16_500_000_000n);
+/** Opening reward pool. The original 16_500_000_000 plus half of the 49_497_000_000 moved out of the free claim. */
+export const REWARD0 = pulp(41_248_500_000n);
 /** Share of the unvested reward pool vested to redeemable LP each quarter. */
 export const REWARD_QUARTER_BPS = 660n;
 /** PULP reserved from the stake allocation and locked at the 100:1 floor. */
 export const LP_LOCK = pulp(10_000_000n);
-/** The free-claim bucket does not grow. The old yearly 4_620_000_000 PULP slice is ANNUAL_TO_RESERVE. */
-export const ANNUAL_FREE = 0n;
+/** The free-claim bucket is never increased. The old yearly 4_620_000_000 PULP slice is ANNUAL_TO_RESERVE. */
 export const ANNUAL_PURCHASABLE = pulp(9_900_000_000n);
 export const ANNUAL_STAKE = pulp(1_980_000_000n);
 /** Public release for each of the first five years: purchasable plus stake. */
@@ -520,7 +520,6 @@ export function applyAnnual(b: Buckets, p: Params, now: bigint): Buckets {
     next = {
       ...next,
       platform: next.platform - ANNUAL_PUBLIC,
-      freeClaim: next.freeClaim + ANNUAL_FREE,
       purchasable: next.purchasable + ANNUAL_PURCHASABLE,
       stake: next.stake + ANNUAL_STAKE,
       yearsPaid: next.yearsPaid + 1n,
@@ -801,17 +800,7 @@ export function applyExecute(state: State, kind: Kind, passed: boolean, now = 0n
       },
     };
   }
-  if (kind.kind === "setClaims") {
-    return {
-      ...state,
-      params: {
-        ...state.params,
-        claimsEnabled: kind.enabled,
-        claimSunset: kind.sunset,
-        freeClaimAmount: kind.amount,
-      },
-    };
-  }
+  if (kind.kind === "setClaims") return state;
   if (kind.kind === "setSplits") {
     if (!splitsChangeOk(state.params, kind)) throw new Error("splits: purchasable share cannot fall, and a reward cut has to replenish it");
     return {
@@ -1002,8 +991,9 @@ export function applyFill(
   hash: (hex: string) => string,
 ): Slot[] {
   if (seed.length !== 64) throw new Error("fill: seed");
-  const lowest = seats.findIndex((seat) => seat.tag === "drawing");
-  if (lowest !== index || seats[index]?.tag !== "drawing") throw new Error("fill: order");
+  const lowest = seats.findIndex((seat) => seat.tag === "empty" || seat.tag === "drawing");
+  const open = seats[index]?.tag === "empty" || seats[index]?.tag === "drawing";
+  if (lowest !== index || !open) throw new Error("fill: order");
   const seated = seats.flatMap((seat) => (seat.tag === "filled" ? [seat.poolId] : []));
   const win = winningPool(seed, index, revealed, seated, hash);
   if (poolId !== win) throw new Error("fill: not the winner");

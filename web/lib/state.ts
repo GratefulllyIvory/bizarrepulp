@@ -101,7 +101,8 @@ function kindLabel(kind: Kind): string {
   if (kind.kind === "redraw") return `Redraw seat ${kind.seat.toString()}`;
   if (kind.kind === "copyright") return "Copyright claim";
   if (kind.kind === "replenish") return `Replenish the reward pool with ${pulp(kind.amount)} PULP from the DAO reserve`;
-  return "Append an empty stake seat";
+  if (kind.kind === "append") return "Open the lowest empty seat into a draw";
+  return "Proposal";
 }
 
 function channelOf(kind: Kind): "funding" | "rules" | "copyright" | "discretionary" {
@@ -142,10 +143,21 @@ function present(state: State, tx: string, rosterOnChain: boolean, legacy: boole
     spentDen: (
       params.spentPurchasable + params.spentDao + params.spentStake + params.spentRewards
     ).toString(),
+    spentPurchasable: params.spentPurchasable.toString(),
+    spentDao: params.spentDao.toString(),
+    spentStake: params.spentStake.toString(),
     spentRewards: params.spentRewards.toString(),
+    claimSunset: params.claimSunset.toString(),
     purchasablePkh: params.purchasablePkh,
     claimedCount,
     rosterOnChain,
+    seats: params.seats.map((seat, index) =>
+      seat.tag === "filled"
+        ? { index, tag: "filled" as const, poolId: seat.poolId, payPkh: seat.payPkh }
+        : seat.tag === "drawing"
+          ? { index, tag: "drawing" as const }
+          : { index, tag: "empty" as const },
+    ),
     pools: params.seats.flatMap((seat) =>
       seat.tag === "filled" ? [{ poolId: seat.poolId, weight: "1" }] : [],
     ),

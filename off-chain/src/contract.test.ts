@@ -71,6 +71,7 @@ import { bundledBlueprint } from "./blueprint.generated.js";
 import { hasBundledBlueprint } from "./contract.js";
 import { claimedListOnDatum, decodeBuckets, decodeParams, decodeProposal, decodeState, encodeParams, encodeState, keyName } from "./data.js";
 import { seatsOk } from "./pools.js";
+import { referenceLovelace } from "./protocol.js";
 import { compileScripts } from "./scripts.js";
 import { settingsRefFor, type SettingsDeployment } from "./settings.js";
 
@@ -204,15 +205,24 @@ describe("PULP accounting", () => {
     expect(out.yearsPaid).toBe(1n);
     expect(out.daoYears).toBe(1n);
     expect(out.freeClaim).toBe(FREE0);
-    expect(FREE0).toBe(49_500_000_000n * PULP_SCALE);
+    expect(FREE0).toBe(3_000_000n * PULP_SCALE);
+    expect(PURCHASABLE0).toBe(57_748_500_000n * PULP_SCALE);
     expect(STAKE0).toBe(49_490_000_000n * PULP_SCALE);
-    expect(REWARD0).toBe(16_500_000_000n * PULP_SCALE);
+    expect(REWARD0).toBe(41_248_500_000n * PULP_SCALE);
     expect(out.purchasable).toBe(PURCHASABLE0 + ANNUAL_PURCHASABLE);
     expect(out.stake).toBe(STAKE0 + ANNUAL_STAKE);
     expect(out.platform).toBe(PLATFORM0 - ANNUAL_PUBLIC - ANNUAL_DAO - ANNUAL_TO_RESERVE);
     expect(out.dao).toBe(DAO0 + ANNUAL_DAO + ANNUAL_TO_RESERVE);
     expect(out.councilMs).toBe(0n);
     expect(out.discretionaryMs).toBe(0n);
+  });
+
+  it("leaves the free claim unchanged when a vote tries to change it", () => {
+    const state = { ids: blankIds(), params, buckets: initialBuckets(0n) };
+    const out = applyExecute(state, { kind: "setClaims", enabled: false, sunset: 9n, amount: 0n }, true);
+    expect(out.params.freeClaimAmount).toBe(300n * PULP_SCALE);
+    expect(out.params.claimsEnabled).toBe(true);
+    expect(out.buckets.freeClaim).toBe(FREE0);
   });
 
   it("splits an idle discretionary treasury in half after ten years", () => {
@@ -495,6 +505,18 @@ describe("PULP accounting", () => {
     expect(() => applyFill(drawing, 0, loser, seed, revealed, blake2b256)).toThrow(/winner/);
     expect(applyFill(drawing, 0, win, seed, revealed, blake2b256)[0]).toMatchObject({ tag: "filled", poolId: win });
   });
+
+  it("fills the empty seat without a prior opening vote", () => {
+    const seed = "ab".repeat(32);
+    const revealed = [
+      { poolId: "11".repeat(28), payPkh: "22".repeat(28) },
+      { poolId: "33".repeat(28), payPkh: "44".repeat(28) },
+    ];
+    const seated = params.seats.flatMap((seat) => (seat.tag === "filled" ? [seat.poolId] : []));
+    const win = winningPool(seed, 9, revealed, seated, blake2b256);
+    expect(applyFill(params.seats, 9, win, seed, revealed, blake2b256)[9]).toMatchObject({ tag: "filled", poolId: win });
+    expect(() => applyFill(params.seats, 0, win, seed, revealed, blake2b256)).toThrow(/order/);
+  });
 });
 
 const MASK64 = (1n << 64n) - 1n;
@@ -729,5 +751,51 @@ describe("PULP scripts", () => {
     expect(first.protocolAddress.startsWith("addr_test")).toBe(true);
     expect(second.protocolHash).not.toBe(first.protocolHash);
     expect(first.lpPolicy).not.toBe(first.protocolHash);
+  });
+
+  it.runIf(bundled)("locks every reference script at min-UTxO, under the old 90 ADA pad", () => {
+    const blueprint = bundledBlueprint;
+    if (blueprint === null) throw new Error("blueprint missing");
+    const settings = settingsRefFor(DEPLOYMENT, 0);
+    const scripts = compileScripts(
+      blueprint,
+      settings,
+      { txHash: "00".repeat(32), outputIndex: 0 },
+      "preview",
+      "cc".repeat(28),
+    );
+    const codes = [
+      scripts.protocol,
+      scripts.lp,
+      scripts.position,
+      scripts.proposal,
+      scripts.gameNft,
+      scripts.game,
+      scripts.key,
+      scripts.market,
+      scripts.voucher,
+      scripts.vote,
+      scripts.voteMint,
+      scripts.board,
+      scripts.claim,
+      scripts.claimMint,
+      scripts.poolLane,
+      scripts.openLane,
+      scripts.governLane,
+      scripts.executeLane,
+      scripts.payLane,
+      scripts.cycleLane,
+      scripts.juryLane,
+      scripts.seatLane,
+    ];
+    let lock = 0n;
+    for (const code of codes) {
+      expect(code.length / 2).toBeLessThanOrEqual(16384);
+      const lovelace = referenceLovelace(MAINNET_PAYEE_ADDRESS, code, 4310);
+      expect(lovelace).toBeGreaterThan(0n);
+      expect(lovelace).toBeLessThan(90_000_000n);
+      lock += lovelace;
+    }
+    expect(lock).toBeLessThan(800_000_000n);
   });
 });

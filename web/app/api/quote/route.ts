@@ -7,7 +7,6 @@ import {
   applySwapAda,
   applySwapPulp,
   pulpForShares,
-  seatsOk,
   sharesFor,
 } from "bizarrepulp-off-chain/desk";
 
@@ -41,6 +40,15 @@ export async function POST(request: Request) {
     return quote({ ok: false, title: "That request could not be read.", lines: [] });
   }
 
+  const actionEarly = field(body, "action");
+  if (actionEarly === "pools") {
+    return quote({
+      ok: false,
+      title: "There is no roster replacement.",
+      lines: ["A seated pool leaves by its own register or retire certificate. A passed vote cannot replace the list."],
+    });
+  }
+
   const { press, state } = await loadChain();
   if (!state || !press.protocol) {
     return quote({
@@ -58,7 +66,6 @@ export async function POST(request: Request) {
     if (action === "liquidity") return quote(liquidity(state, field(body, "mode"), field(body, "amount"), field(body, "pulp")));
     if (action === "publish") return quote(publish(press, body));
     if (action === "pay") return quote(pay(state, press, field(body, "pulp"), field(body, "ada"), field(body, "address")));
-    if (action === "pools") return quote(roster(field(body, "roster")));
     return quote({ ok: false, title: "Unknown desk action.", lines: [] });
   } catch (error) {
     return quote({ ok: false, title: "The press rejects this.", lines: [explain(error)] });
@@ -270,42 +277,6 @@ function liquidity(
     };
   }
   return { ok: false, title: "Choose add or remove.", lines: [] };
-}
-
-function roster(text: string): Quote {
-  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const seats: { poolId: string; weight: bigint }[] = [];
-  for (const line of lines) {
-    const parts = line.split(/[\s,]+/);
-    if (parts.length !== 2) {
-      return { ok: false, title: "Each line is a pool id and a weight.", lines: [] };
-    }
-    const poolId = parts[0].toLowerCase().replace(/^0x/, "");
-    if (!/^[0-9a-f]{56}$/.test(poolId)) {
-      return { ok: false, title: "A pool id is 56 hex characters.", lines: [parts[0]] };
-    }
-    if (!/^\d+$/.test(parts[1]) || BigInt(parts[1]) <= 0n) {
-      return { ok: false, title: "Each weight is a whole number above 0.", lines: [line] };
-    }
-    seats.push({ poolId, weight: BigInt(parts[1]) });
-  }
-  if (!seatsOk(seats)) {
-    return {
-      ok: false,
-      title: "The roster was rejected.",
-      lines: ["Use 1 to 10 pools. Ids must be unique. An empty list is not accepted."],
-    };
-  }
-  const weight = seats.reduce((sum, seat) => sum + seat.weight, 0n);
-  return {
-    ok: true,
-    title: "A passed proposal can store this roster.",
-    lines: [
-      `${seats.length} pools, weights summing to ${weight.toString()}.`,
-      "SetPools replaces the whole list. It does not pay the pools by itself.",
-      "This check does not open a proposal.",
-    ],
-  };
 }
 
 function publish(press: Awaited<ReturnType<typeof loadChain>>["press"], body: Record<string, unknown>): Quote {

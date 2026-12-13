@@ -314,25 +314,6 @@ export function SwapDesk({ press }: { press: Press }) {
   );
 }
 
-export function RosterForm({ draft }: { draft: string }) {
-  const [roster, setRoster] = useState(draft);
-  const [result, setResult] = useState<Quote>(null);
-  return (
-    <Card kicker="06 · SetPools" title="Replace the roster">
-      <p className="text-sm leading-relaxed text-body">
-        One pool id and one weight per line. A passed proposal stores this list in place of the old one. Weights are the allocation record. They are not paid out by the voucher.
-      </p>
-      <Field label="Pool id and weight">
-        <textarea className={`${fieldClass} min-h-40 font-mono text-xs`} value={roster} onChange={(event) => setRoster(event.target.value)} />
-      </Field>
-      <button type="button" className={btnPrimary()} onClick={() => void ask({ action: "pools", roster }).then(setResult)}>
-        Check this roster
-      </button>
-      <Result value={result} />
-    </Card>
-  );
-}
-
 export function PublishForm({ press }: { press: Press }) {
   const [acknowledged, setAcknowledged] = useState(false);
   const [title, setTitle] = useState(DAEGON_PACKAGE.title);

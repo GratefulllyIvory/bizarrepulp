@@ -20,10 +20,19 @@ export type Press = {
     platformFeeBps: number;
     daoMinBps: number;
     spentDen: string;
+    spentPurchasable: string;
+    spentDao: string;
+    spentStake: string;
     spentRewards: string;
+    claimSunset: string;
     purchasablePkh: string;
     claimedCount: number;
     rosterOnChain: boolean;
+    seats: Array<
+      | { index: number; tag: "empty" }
+      | { index: number; tag: "drawing" }
+      | { index: number; tag: "filled"; poolId: string; payPkh: string | null }
+    >;
     pools: Array<{ poolId: string; weight: string }>;
     buckets: {
       platform: string;

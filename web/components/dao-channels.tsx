@@ -3,6 +3,8 @@
 import { useState } from "react";
 
 import type { ClaimPacket, RuleDraft } from "@/lib/claim-desk";
+import type { Weights } from "@/lib/dao-splits";
+import type { SeatCard } from "@/lib/seat-view";
 import type { Press } from "@/lib/types";
 import { count, pulp, short } from "@/lib/format";
 
@@ -27,6 +29,9 @@ export function DaoChannels({
   drafts = [],
   packets = [],
   games = [],
+  seats,
+  splits,
+  purchasablePkh = "",
 }: {
   proposals: Proposal[];
   notice: { signers: number; waiting: number };
@@ -35,6 +40,9 @@ export function DaoChannels({
   drafts?: RuleDraft[];
   packets?: ClaimPacket[];
   games?: Array<{ hash: string; title: string }>;
+  seats: SeatCard[];
+  splits: Weights;
+  purchasablePkh?: string;
 }) {
   const [tab, setTab] = useState<Channel>(initialTab);
   const [funding, setFunding] = useState<"open" | "propose">("open");
@@ -71,7 +79,7 @@ export function DaoChannels({
                 empty="No project-funding proposal on the script."
               />
               <p className="max-w-3xl text-sm leading-relaxed text-body">
-                The lists below are the local funding draft. Their yes and no buttons do not lock PULP. A vote on a proposal in the script list locks PULP until that proposal ends, and the same amount comes back either way.
+                The list below is the local funding draft. Its yes and no buttons do not lock PULP. A vote on a proposal in the script list locks PULP until that proposal ends, and the same amount comes back either way.
               </p>
               <DaoDesk part="open" />
             </div>
@@ -84,7 +92,7 @@ export function DaoChannels({
       {tab === "discretionary" ? (
         <div className="space-y-3">
           <p className="max-w-3xl text-sm leading-relaxed text-body">
-            These are the operating draw and its yearly cap. They spend the 20% treasury, which is reserved for a bucket that has fallen out of line and for bringing on a studio that can reasonably project at least 10,000 mint sales. Only a council account can open one. Anyone can vote. The vote locks PULP until the proposal ends, and that same amount comes back either way. It passes on a positive yes delta: locked yes PULP greater than locked no. A tie does not pass. There is no extra yes total to beat. Once it has ended with that delta, the desk notifies the council account to sign, and the PULP stays put until that one key signs. The cap starts at 0 and cannot pass 36,300,000 PULP in a year.
+            These are the operating draw and its yearly cap. They spend the 20% treasury, which is reserved for a bucket that has fallen out of line and for bringing on a studio that can reasonably project at least 10,000 mint sales. Only a council account can open one. Anyone can vote. The vote locks PULP until the proposal ends, and that same amount comes back either way. It passes on a positive yes delta: locked yes PULP greater than locked no. A tie does not pass. There is no extra yes total to beat. Once it has ended with that delta, the desk notifies the council account to sign, and the PULP stays put until that one key signs. The cap starts at 0 and cannot pass 36,300,000 PULP in a year. There is no box for a council wallet. A passed operating draw pays the purchasable payee set at mint{purchasablePkh ? ` (${short(purchasablePkh)})` : ""}. A passed yearly cap pays nobody. The council key only signs.
           </p>
           <DiscretionaryOpen canPropose={canPropose} />
           <ProposalList rows={rows} empty="No discretionary proposal is live." />
@@ -111,7 +119,7 @@ export function DaoChannels({
             <button type="button" role="tab" aria-selected={rulesLane === "stake"} className={tabClass(rulesLane === "stake")} onClick={() => setRulesLane("stake")}>Stake pools</button>
           </div>
           <ProposalList rows={rows.filter((item) => item.lane === rulesLane)} empty={rulesLane === "datum" ? "No datum proposal is live." : "No stake-pool proposal is live."} />
-          <RulesDesk lane={rulesLane} drafts={drafts} />
+          <RulesDesk lane={rulesLane} drafts={drafts} seats={seats} splits={splits} />
         </div>
       ) : null}
 
@@ -120,9 +128,9 @@ export function DaoChannels({
           <section className="space-y-3">
             <h2 className="text-lg font-semibold text-white">Reward pool replenishment</h2>
             <p className="max-w-3xl text-sm leading-relaxed text-body">
-              When the unvested reward pool is under 30% of its opening 16,500,000,000 PULP, or while platform juror pay is paused, a new copyright claim waits until a replenishment debate is open and still running when that claim would end. Anyone can open a competing amount, taken from the DAO reserve. The bids share one seven-day deadline. PULP locked for yes and no decides them. The largest yes-minus-no margin the reserve can pay is moved. An equal margin keeps the earlier proposal. An amount the reserve cannot cover is skipped. A failed or empty debate moves nothing, and that move does not count against the quarterly project cap. Platform juror pay pauses at or below 100,000,000 PULP and returns only above 200,000,000 PULP. While it is paused, jurors are paid only the PULP the accuser locked, and the next weekly claim needs a new debate.
+              When the unvested reward pool is under 30% of its opening 41,248,500,000 PULP, or while platform juror pay is paused, a new copyright claim waits until a replenishment debate is open and still running when that claim would end. Anyone can open a competing amount, taken from the DAO reserve. The bids share one seven-day deadline. PULP locked for yes and no decides them. The largest yes-minus-no margin the reserve can pay is moved. An equal margin keeps the earlier proposal. An amount the reserve cannot cover is skipped. A failed or empty debate moves nothing, and that move does not count against the quarterly project cap. Platform juror pay pauses at or below 100,000,000 PULP and returns only above 200,000,000 PULP. While it is paused, jurors are paid only the PULP the accuser locked, and the next weekly claim needs a new debate.
             </p>
-            <ProposalList rows={rows.filter((item) => item.replenish)} empty="No replenishment proposal is live. One is required before a new claim while the reward pool is under 30% of 16,500,000,000 PULP, or while juror pay is paused." />
+            <ProposalList rows={rows.filter((item) => item.replenish)} empty="No replenishment proposal is live. One is required before a new claim while the reward pool is under 30% of 41,248,500,000 PULP, or while juror pay is paused." />
           </section>
           <section className="space-y-3">
             <h2 className="text-lg font-semibold text-white">Game claims</h2>
@@ -166,7 +174,7 @@ function DiscretionaryOpen({ canPropose }: { canPropose: boolean }) {
           .finally(() => setBusy(false));
       }}
     >
-      <p className="text-sm text-white">This council account can open a discretionary proposal. The open still has to be signed by the council key. This desk does not hold that key.</p>
+      <p className="text-sm text-white">This council account can open a discretionary proposal. The amount is PULP. It is not a wallet address. The open still has to be signed by the council key. This desk does not hold that key.</p>
       <div className="flex gap-1">
         <button type="button" className={tabClass(kind === "operate")} onClick={() => setKind("operate")}>Operating draw</button>
         <button type="button" className={tabClass(kind === "setOpsCap")} onClick={() => setKind("setOpsCap")}>Yearly cap</button>

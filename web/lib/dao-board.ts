@@ -47,14 +47,14 @@ type Store = {
   adopted: Record<string, Shares>;
 };
 
-export function defaultShares(now = new Date()): Shares {
-  const sunset = now.getTime() >= Date.parse(SUNSET);
+export function defaultShares(_now = new Date()): Shares {
   return {
     platform: 5390,
     dao: 110,
-    free: sunset ? 0 : 1800,
-    purchasable: sunset ? 2800 : 1000,
-    stake: 1700,
+    free: 0,
+    purchasable: 1750,
+    stake: 1500,
+    reward: 1250,
   };
 }
 
@@ -135,7 +135,7 @@ export function ensureQuarter(now = new Date()): string {
       kind: "allocation",
       source: "default",
       description:
-        "Standing quarterly allocation. It keeps the previous default, including the free-claim sunset: on 2031-12-11 that share becomes 0 and moves into purchasable. A different batch has to gather more than this yes total, and at least 500 voting power.",
+        "Standing quarterly allocation. The free-claim supply is 3,000,000 PULP and is not refilled, so it is not one of these shares. Half of the 49,497,000,000 cut from that old allocation opens in purchasable and half opens in the reward pool. These shares are the opening supply rounded to 0.01%, and the stake share includes the 10,000,000 locked pool. A different batch has to gather more than this yes total, and at least 500 voting power.",
       shares: previousShares(store, quarter, now),
       systemYes: ALLOCATION_YES,
       votes: [],

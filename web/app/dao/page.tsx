@@ -2,7 +2,9 @@ import { DaoChannels } from "@/components/dao-channels";
 import { readSession } from "@/lib/account-server";
 import { listClaimPackets, listRuleDrafts } from "@/lib/claim-desk";
 import { councilSignerEmails, recordCouncilNotices } from "@/lib/council-notices";
+import { weightsFromParts } from "@/lib/dao-splits";
 import { pulp } from "@/lib/format";
+import { seatCards } from "@/lib/seat-view";
 import { loadChain } from "@/lib/state";
 
 export default async function DaoPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
@@ -45,6 +47,9 @@ export default async function DaoPage({ searchParams }: { searchParams: Promise<
         drafts={listRuleDrafts()}
         packets={listClaimPackets()}
         games={press.games.map((game) => ({ hash: game.hash, title: game.title }))}
+        seats={seatCards(press.protocol)}
+        splits={weightsFromParts(press.protocol)}
+        purchasablePkh={press.protocol?.purchasablePkh ?? ""}
       />
       {press.vouchers.length > 0 ? (
         <section>

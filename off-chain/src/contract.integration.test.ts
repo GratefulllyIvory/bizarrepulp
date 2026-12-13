@@ -25,6 +25,7 @@ import {
   applySwapAda,
   applySwapPulp,
   FREE0,
+  PURCHASABLE0,
   PULP_SCALE,
   REWARD0,
   SEED_CAP,
@@ -278,7 +279,7 @@ function loadSaved(): Saved {
     expect(opened.state.buckets.platform).toBe(177_870_000_000n);
     expect(opened.state.buckets.freeClaim).toBe(FREE0);
     expect(opened.state.params.claimsEnabled).toBe(true);
-    expect(opened.state.buckets.purchasable).toBe(33_000_000_000n);
+    expect(opened.state.buckets.purchasable).toBe(PURCHASABLE0);
     expect(opened.utxo.input.txHash).toBe(birthTx);
     const brewed = MeshWallet.brew();
     const holderWords = Array.isArray(brewed) ? brewed : String(brewed).split(/\s+/);
@@ -506,8 +507,8 @@ function loadSaved(): Saved {
     proposalUtxo = await datumUtxo(disableVote, protocol.bound.proposalAddress);
     use({ ...window, fromSlot: window.fromSlot + 5, now: BigInt(timeAt(network, window.fromSlot + 5)) });
     await send(await protocol.execute(proposalUtxo, disable, 100n * PULP_SCALE, 0n), [admin]);
-    expect((await protocol.readState()).state.params.claimsEnabled).toBe(false);
-    await expect(protocol.freeClaim(party("stake"))).rejects.toThrow();
+    expect((await protocol.readState()).state.params.claimsEnabled).toBe(true);
+    expect((await protocol.readState()).state.buckets.freeClaim).toBe(FREE0);
 
     const pause = await settings.proposePaused(true);
     await send(pause.built, [admin]);

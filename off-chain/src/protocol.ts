@@ -2,6 +2,7 @@ import {
   certificate,
   deserializeDatum,
   guard,
+  minCoin,
   mint,
   output,
   referenceInput,
@@ -180,6 +181,19 @@ function protocolValue(policy: string, buckets: Buckets) {
 /** Lovelace that covers a min-UTxO output holding one fungible token on this devnet. */
 const MIN_TOKEN_ADA = 2_000_000n;
 
+/** Lovelace that keeps one reference script at the chain's min-UTxO. */
+export function referenceLovelace(address: string, code: string, coinsPerUtxoSize: number): bigint {
+  return minCoin(
+    output({
+      address,
+      value: {},
+      scriptRef: { code, version: LANGUAGE_VERSION },
+      label: "script-ref",
+    }),
+    { coinsPerUtxoSize },
+  );
+}
+
 function tokenOutput(address: string, unit: string, quantity: bigint, label: string) {
   return output({ address, value: { [unit]: quantity }, label });
 }
@@ -202,15 +216,26 @@ export class PulpProtocol {
   }
 
   /** Publish one reference script and return the built transaction. The caller submits it. */
-  lockReference(code: string, holder: string): Promise<BuiltTx> {
-    return this.build([
-      output({
-        address: holder,
-        value: { lovelace: 90_000_000n },
-        scriptRef: { code, version: LANGUAGE_VERSION },
-        label: "script-ref",
-      }),
-    ]);
+  async lockReference(code: string, holder: string): Promise<BuiltTx> {
+    return this.build([await this.referenceOutput(holder, code)]);
+  }
+
+  private async coinsPerUtxoSize(): Promise<number> {
+    const params = await this.provider.fetchProtocolParameters(Number.NaN);
+    if (!Number.isInteger(params.coinsPerUtxoSize) || params.coinsPerUtxoSize <= 0) {
+      throw new Error("reference script: protocol parameters have no coinsPerUtxoSize");
+    }
+    return params.coinsPerUtxoSize;
+  }
+
+  private async referenceOutput(holder: string, code: string, coinsPerUtxoSize?: number) {
+    const coins = coinsPerUtxoSize ?? (await this.coinsPerUtxoSize());
+    return output({
+      address: holder,
+      value: { lovelace: referenceLovelace(holder, code, coins) },
+      scriptRef: { code, version: LANGUAGE_VERSION },
+      label: "script-ref",
+    });
   }
 
   constructor(
@@ -258,11 +283,10 @@ export class PulpProtocol {
   }
 
   /**
-   * Lock each spend and mint script in its own reference output. The protocol
-   * spend script is about 15 KB, so inlining it leaves no room under the
-   * 16 KB transaction limit once another input or script is added.
-   * `holder` must not be a fee payer: coin selection would spend the output
-   * and the reference would disappear.
+   * Lock each spend and mint script in its own reference output, at that
+   * output's min-UTxO. The largest script is near the 16 KB transaction
+   * limit, so each one is published alone. `holder` must not be a fee payer:
+   * coin selection would spend the output and the reference would disappear.
    */
   async publishReferences(holder: string): Promise<void> {
     const codes = [
@@ -321,18 +345,11 @@ export class PulpProtocol {
       this.noteReference(code, utxo);
       console.log(`reusing reference script (${code.length / 2} bytes)`);
     }
+    const coins = await this.coinsPerUtxoSize();
     for (const code of new Set(codes)) {
       if (this.scriptRefs.has(code)) continue;
       console.log(`publishing reference script (${code.length / 2} bytes)`);
-      const built = await this.build([
-        output({
-          address: holder,
-          // About 4310 lovelace per byte. 90 ADA covers a 15 KB script.
-          value: { lovelace: 90_000_000n },
-          scriptRef: { code, version: LANGUAGE_VERSION },
-          label: "script-ref",
-        }),
-      ]);
+      const built = await this.build([await this.referenceOutput(holder, code, coins)]);
       await built.sign();
       await built.submit();
       console.log(`reference script submitted ${built.txHash}`);

@@ -9,7 +9,7 @@ use types.{
 
 /// Supply and the genesis bucket split, in base units.
 /// 1 PULP = `pulp_scale` base units. The figures in the comments are whole PULP.
-/// The free claim keeps its opening 49_500_000_000 PULP. The yearly 1.4% goes to the DAO reserve.
+/// The free claim opens at 3_000_000 PULP and is not refilled. The other 49_497_000_000 of the old allocation is split in half: 24_748_500_000 opens in purchasable and 24_748_500_000 opens in the reward pool.
 /// Opening controlled funds are platform0 + dao0 = 181_500_000_000 PULP, 55% of supply.
 pub const pulp_scale = 1_000_000
 
@@ -19,15 +19,16 @@ pub const platform0 = 177_870_000_000 * pulp_scale
 
 pub const dao0 = 3_630_000_000 * pulp_scale
 
-pub const free0 = 49_500_000_000 * pulp_scale
+pub const free0 = 3_000_000 * pulp_scale
 
-pub const purchasable0 = 33_000_000_000 * pulp_scale
+/// 33_000_000_000 plus half of the 49_497_000_000 moved out of the free claim.
+pub const purchasable0 = 57_748_500_000 * pulp_scale
 
 /// Stake opening after 2% of supply moves to the reward pool and 10_000_000 PULP is set aside for the locked pool.
 pub const stake0 = 49_490_000_000 * pulp_scale
 
-/// Opening reward pool. 3% from the free claim and 2% from stake. 5% of supply.
-pub const reward0 = 16_500_000_000 * pulp_scale
+/// Opening reward pool. The original 16_500_000_000, which was 3% from the free claim and 2% from stake, plus half of the 49_497_000_000 moved out of the free claim.
+pub const reward0 = 41_248_500_000 * pulp_scale
 
 /// Platform juror pay pauses at or below this unvested balance and stays off through the band above it.
 pub const jury_pause = 100_000_000 * pulp_scale
@@ -45,9 +46,7 @@ pub const reward_quarter_bps = 660
 /// PULP reserved from the stake allocation and locked at the 100:1 floor.
 pub const lp_lock = 10_000_000 * pulp_scale
 
-/// The free-claim bucket does not grow. The old yearly 4_620_000_000 PULP slice is `annual_to_reserve`.
-pub const annual_free = 0
-
+/// The free-claim bucket is never increased. The old yearly 4_620_000_000 PULP slice is `annual_to_reserve`.
 pub const annual_purchasable = 9_900_000_000 * pulp_scale
 
 pub const annual_stake = 1_980_000_000 * pulp_scale
@@ -480,7 +479,6 @@ pub fn apply_annual(b: Buckets, p: Params, now: Int) -> Buckets {
     Buckets {
       ..b,
       platform: b.platform - annual_public,
-      free_claim: b.free_claim + annual_free,
       purchasable: b.purchasable + annual_purchasable,
       stake: b.stake + annual_stake,
       years_paid: b.years_paid + 1,
@@ -729,18 +727,8 @@ fn apply_passed(state: State, kind: Kind, now: Int) -> State {
           },
         }
       }
-      SetClaims { enabled, sunset, amount } -> {
-        expect amount >= 0 && sunset > state.buckets.genesis
-        State {
-          ..state,
-          params: Params {
-            ..state.params,
-            claims_enabled: enabled,
-            claim_sunset: sunset,
-            free_claim_amount: amount,
-          },
-        }
-      }
+      // A vote cannot change the claim or add PULP to its bucket.
+      SetClaims { .. } -> state
       SetSplits { purchasable, dao, stake, rewards } -> {
         expect splits_change_ok(state.params, purchasable, dao, stake, rewards)
         State {
@@ -916,6 +904,13 @@ test opening_claim_pays_300_from_the_standing_bucket() {
   let p = initial_params(#"aa", #"bb", 1, 1, 1, 9)
   let claimed = apply_free_claim(initial_buckets(0), p, 0)
   claimed.free_claim == free0 - 300 * pulp_scale && p.free_claim_amount == 300 * pulp_scale && p.claims_enabled
+}
+
+test a_passed_vote_does_not_change_the_free_claim() {
+  let params = initial_params(#"aa", #"bb", 1, 1, 1, 9)
+  let state = State { ids: sample_ids(), params, buckets: initial_buckets(0) }
+  let out = apply_execute(state, SetClaims { enabled: False, sunset: 9, amount: 0 }, True, 0)
+  out.params.free_claim_amount == 300 * pulp_scale && out.params.claims_enabled && out.buckets.free_claim == free0
 }
 
 test pay_at_the_forty_percent_cap() {

@@ -27,6 +27,19 @@ export function byOrigin<T extends Origin>(items: T[]): T[] {
   });
 }
 
+/** One row per content hash. The earlier record stays. */
+export function oneEach<T extends Origin & { hash: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  const rows: T[] = [];
+  for (const item of byOrigin(items)) {
+    const hash = item.hash.toLowerCase();
+    if (seen.has(hash)) continue;
+    seen.add(hash);
+    rows.push(item);
+  }
+  return rows;
+}
+
 /** Editions of the earlier game record, then the lower edition number. */
 export function byMint<T extends { gameHash: string; edition: string }>(
   listings: T[],

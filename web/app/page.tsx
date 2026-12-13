@@ -11,10 +11,10 @@ import { artFor, storefrontFor } from "@/lib/storefront";
 const OPENING = [
   ["Platform", 177_870_000_000n * 1_000_000n],
   ["DAO", 3_630_000_000n * 1_000_000n],
-  ["Free claim", 49_500_000_000n * 1_000_000n],
-  ["Purchasable", 33_000_000_000n * 1_000_000n],
+  ["Free claim", 3_000_000n * 1_000_000n],
+  ["Purchasable", 57_748_500_000n * 1_000_000n],
   ["Stake", 49_490_000_000n * 1_000_000n],
-  ["Reward pool", 16_500_000_000n * 1_000_000n],
+  ["Reward pool", 41_248_500_000n * 1_000_000n],
   ["Locked pool", 10_000_000n * 1_000_000n],
 ] as const;
 
