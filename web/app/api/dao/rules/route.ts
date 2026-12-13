@@ -11,6 +11,8 @@ const LEAVE_SAVED =
   "Saved on this desk. Removing a pool is not a vote. The operator certificate has to be in the transaction. This desk did not submit it.";
 const LOTTERY_SAVED =
   "Saved on this desk. A lottery commit locks 50,000 PULP on chain. This desk did not submit that.";
+const REDRAW_SAVED =
+  "Saved on this desk. That pool commits during the quarter, and the lottery seals at quarter close. This desk did not submit that.";
 
 function onDesk(request: Request): boolean {
   const host = new URL(request.url).hostname;
@@ -84,8 +86,12 @@ export async function POST(request: Request) {
   }
   if (kind === "redraw") {
     if (!seats.some((seat) => seat.tag === "filled")) return fail("No seated pool can be redrawn.");
-    saveRuleDraft({ lane, kind, label: "Redraw a seated pool by lottery" });
-    return Response.json({ ok: true, title: SAVED });
+    const poolId = typeof body.poolId === "string" ? body.poolId.trim() : "";
+    if (!/^[0-9a-fA-F]{56}$/.test(poolId)) return fail("The pool id is 28 bytes of hex.");
+    const seated = seats.some((seat) => seat.tag === "filled" && seat.poolId.toLowerCase() === poolId.toLowerCase());
+    if (seated) return fail("A seated pool cannot enter the redraw against itself.");
+    saveRuleDraft({ lane, kind, label: `Redraw challenger ${poolId.toLowerCase()}` });
+    return Response.json({ ok: true, title: REDRAW_SAVED });
   }
   if (kind === "leave") {
     const index = whole(body.seat);

@@ -98,6 +98,8 @@ function StakeProposals({
   const lotteryBlocked = open === 0;
   const leaveBlocked = filled.length === 0;
   const redrawBlocked = filled.length === 0;
+  const poolNeeded = kind === "lottery" || kind === "redraw";
+  const poolOk = /^[0-9a-fA-F]{56}$/.test(poolId);
   const blocked =
     (kind === "lottery" && lotteryBlocked) ||
     (kind === "leave" && leaveBlocked) ||
@@ -125,12 +127,9 @@ function StakeProposals({
       {kind === "lottery" ? (
         <>
           <p className="text-sm text-body">
-            The current pools are the seated rows above. An empty seat is already in the lottery, and so is a seat a pool leaves. A request names the pool that wants the next open seat. It locks 50,000 PULP as a bond when it is committed on chain. The winning revealed pool fills the lowest empty or drawing seat. There is no separate vote to open that seat.
+            The current pools are the seated rows above. An empty seat is already in the lottery, and so is a seat a pool leaves. A request names the pool that wants the next open seat. It locks 50,000 PULP as a bond when it is committed on chain. The lottery seals at the end of the quarter. The winning revealed pool fills the lowest empty or drawing seat. There is no separate vote to open that seat.
           </p>
-          <label className="block text-xs text-muted">
-            Pool id, 28 bytes of hex
-            <input value={poolId} onChange={(event) => setPoolId(event.target.value.trim())} className="mt-1 w-full rounded-md border border-line bg-panel-2 px-3 py-2 font-mono text-sm text-white" />
-          </label>
+          <PoolIdField value={poolId} onChange={setPoolId} />
         </>
       ) : null}
       {kind === "leave" ? (
@@ -155,14 +154,15 @@ function StakeProposals({
       {kind === "redraw" ? (
         <>
           <p className="text-sm text-body">
-            A redraw does not name a seat. The sealed lottery picks one seated pool by the same lowest-hash rule that fills an open seat. That pool leaves only when a revealed challenger beats it. If the challenger does not win, the roster stays. The winning challenger still fills the lowest open seat, and the proposal does not name that pool.
+            A redraw does not name a seat. Enter the pool id that wants to be considered. That pool commits into the lottery with a 50,000 PULP bond when the commitment is made on chain. The lottery seals at the end of the quarter. The sealed seed then picks one seated pool by the same lowest-hash rule that fills an open seat. That pool leaves only when a revealed challenger beats it. If no challenger wins, the roster stays. The winning challenger fills the lowest open seat. The proposal names neither the seat nor the pool.
           </p>
+          <PoolIdField value={poolId} onChange={setPoolId} />
         </>
       ) : null}
       <SubmitDraft
         kind={kind}
         fields={{ amount, seat, poolId }}
-        disabled={blocked || (kind === "lottery" && !/^[0-9a-fA-F]{56}$/.test(poolId))}
+        disabled={blocked || (poolNeeded && !poolOk)}
         disabledReason={blocked ? blockedReason : "The pool id is 28 bytes of hex."}
         seats={seats}
       />
@@ -266,6 +266,15 @@ function DeskForm({
       </button>
       {message ? <p className="text-sm text-body">{message}</p> : null}
     </form>
+  );
+}
+
+function PoolIdField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="block text-xs text-muted">
+      Pool id, 28 bytes of hex
+      <input value={value} onChange={(event) => onChange(event.target.value.trim())} className="mt-1 w-full rounded-md border border-line bg-panel-2 px-3 py-2 font-mono text-sm text-white" />
+    </label>
   );
 }
 
