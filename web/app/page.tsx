@@ -49,9 +49,26 @@ export default async function HomePage() {
   const featured = ranked[0] ?? null;
   const featuredPage = featured ? storefrontFor(featured.title) : null;
   const featuredPin = featured ? packageByHash(featured.hash)?.pin : null;
+  const mainnet = cardanoNetwork() === "mainnet";
+  const demo = !mainnet && !featured;
 
   return (
     <div className="space-y-8">
+      {mainnet && !featured ? (
+        <section className="rounded-md bg-panel px-6 py-10">
+          <p className="text-[11px] font-semibold tracking-[0.18em] text-steam uppercase">Store</p>
+          <h1 className="mt-2 text-4xl font-semibold tracking-tight text-white">No game on this press</h1>
+          <p className="mt-3 max-w-lg text-sm leading-relaxed text-body">
+            Nothing is published on mainnet yet, and this desk is not holding a pinned build.
+          </p>
+          <div className="mt-4">
+            <Link href="/publish" className="rounded-sm bg-gradient-to-b from-[#7cbf24] to-[#4c6b22] px-5 py-2.5 text-sm font-semibold text-[#e8ffb0]">
+              Publish
+            </Link>
+          </div>
+        </section>
+      ) : null}
+      {!mainnet || featured ? (
       <section className="hero-stage">
         <img src={featuredPage?.capsule ?? DAEGON_PACKAGE.splash} alt={featured?.title ?? DAEGON_PACKAGE.title} className="hero-art" />
         <div className="hero-shade" />
@@ -62,12 +79,12 @@ export default async function HomePage() {
             {featuredPage?.about ?? `Godot ${DAEGON_PACKAGE.editor} ${DAEGON_PACKAGE.preset} export. ${registered ? "This build is registered on the local press. A key names this package." : "This build is the package a key would name. It is not registered on this press."}`}
           </p>
           <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold tracking-wide uppercase">
-            <span className="rounded-sm bg-black/50 px-2 py-1 text-steam">{featuredPin ? "Pinned locally" : DAEGON_PACKAGE.cid ? "Pinned locally" : "Not pinned"}</span>
+            <span className="rounded-sm bg-black/50 px-2 py-1 text-steam">{featuredPin ? "Pinned locally" : demo && DAEGON_PACKAGE.cid ? "Pinned locally" : "Not pinned"}</span>
             <span className="rounded-sm bg-black/50 px-2 py-1 text-pink">{featured ? "On the press" : DAEGON_PACKAGE.scanned ? "Scanned" : "Not scanned"}</span>
             {featured ? <span className="rounded-sm bg-[#4c6b22] px-2 py-1 text-[#e8ffb0]">{pulp(featured.mintPrice)} PULP</span> : null}
           </div>
           <p className="mt-3 max-w-lg font-mono text-[11px] break-all text-white/70">{featured ? featured.hash : hash}</p>
-          {featuredPin ? <p className="mt-1 max-w-lg font-mono text-[11px] break-all text-white/70">Local pin {featuredPin.cid}</p> : DAEGON_PACKAGE.cid ? <p className="mt-1 max-w-lg font-mono text-[11px] break-all text-white/70">Local pin {DAEGON_PACKAGE.cid}</p> : null}
+          {featuredPin ? <p className="mt-1 max-w-lg font-mono text-[11px] break-all text-white/70">Local pin {featuredPin.cid}</p> : demo && DAEGON_PACKAGE.cid ? <p className="mt-1 max-w-lg font-mono text-[11px] break-all text-white/70">Local pin {DAEGON_PACKAGE.cid}</p> : null}
           <div className="mt-4 flex flex-wrap gap-2">
             <Link href={featured ? `/market/${featured.hash}` : "/publish"} className="rounded-sm bg-gradient-to-b from-[#7cbf24] to-[#4c6b22] px-5 py-2.5 text-sm font-semibold text-[#e8ffb0] shadow-[0_0_18px_rgba(190,238,17,0.25)]">
               {featured ? "Open the page" : "Use this package"}
@@ -78,6 +95,7 @@ export default async function HomePage() {
           </div>
         </div>
       </section>
+      ) : null}
 
       <section className="grid gap-3 sm:grid-cols-3">
         {[
@@ -101,7 +119,7 @@ export default async function HomePage() {
         </div>
         {ranked.length === 0 ? (
           <p className="rounded-md bg-panel px-4 py-6 text-sm text-muted">
-            The market script has no live game record. {DAEGON_PACKAGE.title} above is a local Windows export, not a listing.
+            The market script has no live game record.{mainnet ? "" : ` ${DAEGON_PACKAGE.title} above is a local Windows export, not a listing.`}
           </p>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

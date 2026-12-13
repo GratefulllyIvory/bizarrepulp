@@ -346,9 +346,10 @@ export function SwapDesk({ press }: { press: Press }) {
 
 export function PublishForm({ press }: { press: Press }) {
   const wallet = useWallet();
+  const mainnet = wallet.chain === "mainnet";
   const [acknowledged, setAcknowledged] = useState(false);
-  const [title, setTitle] = useState(DAEGON_PACKAGE.title);
-  const [hash, setHash] = useState(DAEGON_PACKAGE.packageHash);
+  const [title, setTitle] = useState(mainnet ? "" : DAEGON_PACKAGE.title);
+  const [hash, setHash] = useState(mainnet ? "" : DAEGON_PACKAGE.packageHash);
   const [copies, setCopies] = useState("100");
   const [price, setPrice] = useState("60");
   const [royalty, setRoyalty] = useState("5");
@@ -375,6 +376,7 @@ export function PublishForm({ press }: { press: Press }) {
         </label>
       </section>
       <Card kicker="05 · Primary record" title="Register an edition">
+        {mainnet ? null : (
         <section className="rounded-lg border border-line bg-panel-2 px-4 py-3 text-sm">
           <p className="font-medium text-white">{DAEGON_PACKAGE.title}</p>
           <p className="mt-1 text-muted">
@@ -393,6 +395,7 @@ export function PublishForm({ press }: { press: Press }) {
           )}
           <p className="mt-2 break-all font-mono text-[11px] text-steam">{DAEGON_PACKAGE.packageHash || DAEGON_PACKAGE.directory}</p>
         </section>
+        )}
         <p className="text-sm leading-relaxed text-body">
           Royalty is {min}% to {max}%, set here and kept. The mint price must divide by {den}. Check tests those rules. Register on mainnet asks the connected wallet to sign the game record.
         </p>
@@ -423,7 +426,7 @@ export function PublishForm({ press }: { press: Press }) {
             </label>
           </div>
           <Field label="Royalty address">
-            <input className={fieldClass} value={address} onChange={(event) => setAddress(event.target.value)} placeholder="addr_test1…" />
+            <input className={fieldClass} value={address} onChange={(event) => setAddress(event.target.value)} placeholder={mainnet ? "addr1…" : "addr_test1…"} />
           </Field>
           <div className="flex flex-wrap gap-2">
             <button

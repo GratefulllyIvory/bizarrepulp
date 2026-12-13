@@ -18,7 +18,7 @@ export default async function PublishPage() {
         </p>
       </header>
       <PinUpload />
-      <PublishPanel />
+      {mainnet ? null : <PublishPanel />}
       <PublishForm press={press} />
     </div>
   );
