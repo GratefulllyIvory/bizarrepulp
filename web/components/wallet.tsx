@@ -16,6 +16,7 @@ type Connected = {
 };
 
 type WalletApi = {
+  chain: string;
   installed: string[];
   connected: Connected | null;
   error: string | null;
@@ -23,12 +24,16 @@ type WalletApi = {
   connectLocal: () => Promise<void>;
   refresh: () => Promise<void>;
   disconnect: () => void;
+  utxos: () => Promise<unknown[]>;
+  signTx: (tx: string) => Promise<string>;
 };
 
 const WalletContext = createContext<WalletApi | null>(null);
 
 type BrowserApi = {
   getBalance: () => Promise<Asset[]>;
+  getUtxos: () => Promise<unknown[]>;
+  signTx: (tx: string, partialSign?: boolean, returnFullTx?: boolean) => Promise<string>;
 };
 
 function shownFunds(balance: Asset[]): { ada: string; pulp: string } {
@@ -49,10 +54,13 @@ export function useWallet(): WalletApi {
 export function WalletProvider({
   children,
   initial,
+  chain = "preview",
 }: {
   children: React.ReactNode;
   initial?: { address: string; ada: string; pulp: string; balance: Asset[] } | null;
+  chain?: string;
 }) {
+  const mainnet = chain === "mainnet";
   const [installed, setInstalled] = useState<string[]>([]);
   const [connected, setConnected] = useState<Connected | null>(
     initial
@@ -70,9 +78,9 @@ export function WalletProvider({
       const names = BrowserWallet.getInstalledWallets().map((wallet) => wallet.name.toLowerCase());
       setInstalled(names);
     });
-    if (!initial) void connectLocal();
+    if (!initial && !mainnet) void connectLocal();
     const onFocus = () => {
-      if (mode.current === "browser") return;
+      if (mode.current === "browser" || mainnet) return;
       void connectLocal();
     };
     window.addEventListener("focus", onFocus);
@@ -80,7 +88,7 @@ export function WalletProvider({
       gone = true;
       window.removeEventListener("focus", onFocus);
     };
-  }, []);
+  }, [mainnet]);
 
   useEffect(() => {
     if (!initial) return;
@@ -101,6 +109,9 @@ export function WalletProvider({
         wallet.getNetworkId(),
         wallet.getBalance(),
       ]);
+      if (mainnet && networkId !== 1) {
+        throw new Error("That wallet is not on mainnet. Switch it to mainnet and connect again.");
+      }
       browser.current = wallet;
       mode.current = "browser";
       setConnected({ name: id, address, networkId, balance, ...shownFunds(balance) });
@@ -109,7 +120,9 @@ export function WalletProvider({
       setConnected(null);
       setError(
         message.includes("No Cardano wallet available")
-          ? "That extension is installed, and it has no wallet inside it. The local test wallet is the funded devnet key."
+          ? mainnet
+            ? "That extension is installed, and it has no wallet inside it."
+            : "That extension is installed, and it has no wallet inside it. The local test wallet is the funded devnet key."
           : message || "The wallet did not connect.",
       );
     }
@@ -147,15 +160,25 @@ export function WalletProvider({
     await connectLocal();
   }
 
+  async function utxos() {
+    if (!browser.current) throw new Error("Connect a mainnet wallet.");
+    return browser.current.getUtxos();
+  }
+
+  async function signTx(tx: string) {
+    if (!browser.current) throw new Error("Connect a mainnet wallet.");
+    return browser.current.signTx(tx, true, false);
+  }
+
   return (
-    <WalletContext.Provider value={{ installed, connected, error, connect, connectLocal, refresh, disconnect: () => { mode.current = "none"; browser.current = null; setConnected(null); } }}>
+    <WalletContext.Provider value={{ chain, installed, connected, error, connect, connectLocal, refresh, disconnect: () => { mode.current = "none"; browser.current = null; setConnected(null); }, utxos, signTx }}>
       {children}
     </WalletContext.Provider>
   );
 }
 
-function buttonLabel(connected: Connected | null): string {
-  if (!connected) return "Use local wallet";
+function buttonLabel(connected: Connected | null, mainnet: boolean): string {
+  if (!connected) return mainnet ? "Connect wallet" : "Use local wallet";
   if (connected.name !== "local") return connected.name;
   const ada = connected.ada ?? "0";
   const pulp = connected.pulp ?? "0";
@@ -163,9 +186,13 @@ function buttonLabel(connected: Connected | null): string {
 }
 
 export function FundsLine({ className = "" }: { className?: string }) {
-  const { connected } = useWallet();
+  const { chain, connected } = useWallet();
   if (!connected) {
-    return <p className={`text-sm text-body ${className}`}>Connect the local wallet to see its PULP.</p>;
+    return (
+      <p className={`text-sm text-body ${className}`}>
+        {chain === "mainnet" ? "Connect a mainnet wallet to see its PULP." : "Connect the local wallet to see its PULP."}
+      </p>
+    );
   }
   return (
     <p className={`text-sm text-white ${className}`}>
@@ -176,20 +203,21 @@ export function FundsLine({ className = "" }: { className?: string }) {
 }
 
 export function WalletDock() {
-  const { installed, connected, error, connect, connectLocal, disconnect } = useWallet();
+  const { chain, installed, connected, error, connect, connectLocal, disconnect } = useWallet();
+  const mainnet = chain === "mainnet";
   const [open, setOpen] = useState(false);
   return (
     <div className="relative shrink-0">
       <button
         type="button"
         onClick={() => {
-          if (!connected) void connectLocal();
+          if (!connected && !mainnet) void connectLocal();
           setOpen((value) => !value);
         }}
         className="rounded-sm bg-steam px-3 py-1.5 text-sm font-semibold text-header"
         aria-expanded={open}
       >
-        {buttonLabel(connected)}
+        {buttonLabel(connected, mainnet)}
       </button>
       {open ? (
         <div className="absolute right-0 z-50 mt-2 w-80 rounded-md border border-line bg-header p-3 shadow-2xl">
@@ -198,7 +226,12 @@ export function WalletDock() {
               {connected.ada ?? "0"} ADA · {connected.pulp ?? "0"} PULP
             </p>
           ) : null}
-          <p className="mb-2 text-xs text-muted">This key is funded on the Yano devnet. A browser extension can be installed and still have no wallet inside it, and it still cannot see this node. Quote buttons do not submit. The publish pipeline does.</p>
+          <p className="mb-2 text-xs text-muted">
+            {mainnet
+              ? "Connect a mainnet wallet. Buy, claim, publish, and mint ask that wallet to sign. This site does not hold a spend key."
+              : "This key is funded on the Yano devnet. A browser extension can be installed and still have no wallet inside it, and it still cannot see this node. Quote buttons do not submit. The publish pipeline does."}
+          </p>
+          {mainnet ? null : (
           <button
             type="button"
             onClick={() => void connectLocal()}
@@ -208,6 +241,7 @@ export function WalletDock() {
           >
             Local test wallet
           </button>
+          )}
           <p className="mb-1.5 text-[11px] text-muted">Browser extensions</p>
           <div className="grid grid-cols-2 gap-1.5">
             {WALLETS.map((wallet) => {
@@ -233,7 +267,7 @@ export function WalletDock() {
             <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
               <p className="font-mono text-[11px] break-all text-steam">{connected.address}</p>
               {connected.networkId === 1 ? (
-                <p className="text-xs text-pink">This wallet is on mainnet. The local press is a testnet. Do not sign from this desk.</p>
+                <p className="text-xs text-muted">Mainnet wallet. The transaction is built here and signed in this wallet.</p>
               ) : (
                 <p className="text-xs text-muted">Testnet wallet. Stock wallets do not speak to Yano magic 42 unless you point them at it.</p>
               )}

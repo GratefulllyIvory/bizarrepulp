@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
-const FILE = "C:\\Users\\djbb1\\djbb\\bizarrepulp-community.json";
+import { pulpDataFile } from "./data-dir";
+
+const FILE = pulpDataFile("bizarrepulp-community.json");
 
 export type Comment = { id: string; hash: string; sub: string; name: string; body: string; at: string };
 export type Rating = { hash: string; sub: string; name: string; up: boolean; at: string };

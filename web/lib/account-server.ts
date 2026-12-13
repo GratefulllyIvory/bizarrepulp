@@ -1,14 +1,15 @@
 import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { resolvePaymentKeyHash } from "@meshsdk/core";
 import { cookies } from "next/headers";
 
 import type { AccountSession } from "./account-types";
+import { pulpDataDir, pulpDataFile } from "./data-dir";
 
 const COOKIE = "pulp_account";
-const ACCOUNTS = "C:\\Users\\djbb1\\djbb\\bizarrepulp-accounts.json";
-const SECRET_FILE = "C:\\Users\\djbb1\\djbb\\bizarrepulp-account-secret";
+const ACCOUNTS = pulpDataFile("bizarrepulp-accounts.json");
+const SECRET_FILE = pulpDataFile("bizarrepulp-account-secret");
 const MONTH = 60 * 60 * 24 * 30;
 
 type StoredUser = {
@@ -29,7 +30,10 @@ export function cognitoConfigured(): boolean {
 function secret(): string {
   const fromEnv = process.env.ACCOUNT_SECRET?.trim();
   if (fromEnv) return fromEnv;
-  if (!existsSync(SECRET_FILE)) writeFileSync(SECRET_FILE, randomBytes(32).toString("hex"));
+  if (!existsSync(SECRET_FILE)) {
+    mkdirSync(pulpDataDir(), { recursive: true });
+    writeFileSync(SECRET_FILE, randomBytes(32).toString("hex"));
+  }
   return readFileSync(SECRET_FILE, "utf8").trim();
 }
 
@@ -44,6 +48,7 @@ function loadStore(): Store {
 }
 
 function saveStore(store: Store) {
+  mkdirSync(pulpDataDir(), { recursive: true });
   writeFileSync(ACCOUNTS, `${JSON.stringify(store, null, 2)}\n`);
 }
 

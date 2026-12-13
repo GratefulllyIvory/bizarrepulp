@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
-const FILE = "C:\\Users\\djbb1\\djbb\\bizarrepulp-sales.json";
+import { pulpDataFile } from "./data-dir";
+
+const FILE = pulpDataFile("bizarrepulp-sales.json");
 
 export type Sale = { hash: string; edition: string; at: string };
 

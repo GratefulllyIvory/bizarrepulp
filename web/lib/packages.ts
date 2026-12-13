@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 
-const FILE = "C:\\Users\\djbb1\\djbb\\bizarrepulp-packages.json";
+import { pulpDataFile } from "./data-dir";
+
+const FILE = pulpDataFile("bizarrepulp-packages.json");
 
 export type PinnedFile = { name: string; bytes: number; sha256: string };
 

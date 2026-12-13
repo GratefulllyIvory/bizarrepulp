@@ -89,6 +89,7 @@ async function fromIndexer(address: string): Promise<DeskBalance | null> {
 
 /** Desk ADA and PULP. The address is opened once. A 10 second snapshot serves the header. */
 export async function readDeskBalance(): Promise<DeskBalance | null> {
+  if ((process.env.CARDANO_NETWORK || "").toLowerCase() === "mainnet") return null;
   if (snapshot && Date.now() - snapshot.at < FRESH_MS) return snapshot.value;
   try {
     const address = await rememberAddress();

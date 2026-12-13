@@ -31,16 +31,21 @@ export function cardanoNetwork(): string {
 
 export function chainMode(): Mode {
   if (rootEnv("BLOCKFROST_PROJECT_ID")) return "blockfrost";
-  if (cardanoNetwork() === "preprod" || rootEnv("KOIOS_TOKEN")) return "koios";
+  const network = cardanoNetwork();
+  if (network === "preprod" || network === "mainnet" || rootEnv("KOIOS_TOKEN")) return "koios";
   return "yano";
 }
 
 export function providerLabel(): string {
   const mode = chainMode();
   if (mode === "blockfrost") return `blockfrost:${cardanoNetwork()}`;
-  if (mode === "koios") return "koios:preprod";
+  if (mode === "koios") return cardanoNetwork() === "mainnet" ? "koios:mainnet" : "koios:preprod";
   const indexer = rootEnv("INDEXER_URL");
   return indexer || "http://localhost:7070/api/v1/";
+}
+
+function koiosBase(): string {
+  return cardanoNetwork() === "mainnet" ? "https://api.koios.rest/api/v1" : "https://preprod.koios.rest/api/v1";
 }
 
 function yanoBase(): string {
@@ -102,7 +107,7 @@ export async function chainTip(): Promise<ChainTip> {
     return { slot: block.slot ?? null, height: block.height ?? null, epoch: block.epoch ?? null };
   }
   if (mode === "koios") {
-    const tip = (await getJson("https://preprod.koios.rest/api/v1/tip", koiosHeaders())) as
+    const tip = (await getJson(`${koiosBase()}/tip`, koiosHeaders())) as
       | { abs_slot?: number; block_no?: number; epoch_no?: number }
       | Array<{ abs_slot?: number; block_no?: number; epoch_no?: number }>;
     const row = Array.isArray(tip) ? tip[0] : tip;
@@ -123,7 +128,7 @@ async function koiosDatumBytes(hashes: string[]): Promise<Map<string, string>> {
   const unique = [...new Set(hashes.filter((hash) => hash.length > 0))];
   if (unique.length === 0) return found;
   const body = (await postJson(
-    "https://preprod.koios.rest/api/v1/datum_info",
+    `${koiosBase()}/datum_info`,
     { _datum_hashes: unique },
     koiosHeaders(),
   )) as Array<{ datum_hash?: string; bytes?: string }>;
@@ -148,7 +153,7 @@ export async function addressUtxos(address: string): Promise<ChainUtxo[]> {
   }
   if (mode === "koios") {
     const rows = (await postJson(
-      "https://preprod.koios.rest/api/v1/address_utxos",
+      `${koiosBase()}/address_utxos`,
       { _addresses: [address], _extended: true },
       koiosHeaders(),
     )) as Array<{

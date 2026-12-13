@@ -15,6 +15,7 @@ import {
 
 import { hexText, pulp } from "./format";
 import { LOCAL_SCRIPTS } from "./local-devnet";
+import { MAINNET_POLICIES, MAINNET_SCRIPTS } from "./mainnet";
 import { PREPROD_POLICIES, PREPROD_SCRIPTS } from "./preprod";
 import { addressUtxos, cardanoNetwork, chainTip, providerLabel, type ChainUtxo } from "./provider";
 import type { Press } from "./types";
@@ -46,7 +47,8 @@ export function indexerUrl(): string {
 }
 
 function activeScripts() {
-  if (cardanoNetwork() === "preprod") {
+  const network = cardanoNetwork();
+  if (network === "preprod") {
     return {
       ...LOCAL_SCRIPTS,
       protocol: PREPROD_SCRIPTS.protocol,
@@ -57,11 +59,23 @@ function activeScripts() {
       voucher: PREPROD_SCRIPTS.voucher,
     };
   }
+  if (network === "mainnet") {
+    return {
+      ...LOCAL_SCRIPTS,
+      protocol: MAINNET_SCRIPTS.protocol,
+      game: MAINNET_SCRIPTS.game,
+      market: MAINNET_SCRIPTS.market,
+      position: MAINNET_SCRIPTS.position,
+      proposal: MAINNET_SCRIPTS.proposal,
+      voucher: MAINNET_SCRIPTS.voucher,
+    };
+  }
   return LOCAL_SCRIPTS;
 }
 
 function scriptAddress(hash: string): string {
-  return String(scriptHashToBech32(hash, undefined, 0, false));
+  const networkId = cardanoNetwork() === "mainnet" ? 1 : 0;
+  return String(scriptHashToBech32(hash, undefined, networkId, false));
 }
 
 async function utxos(hash: string): Promise<YanoUtxo[]> {
@@ -196,7 +210,7 @@ export async function loadChain(): Promise<{ press: Press; state: State | null }
     press.epoch = block.epoch;
   } catch {
     press.online = false;
-    press.note = "The chain provider is not answering. Set BLOCKFROST_PROJECT_ID or KOIOS_TOKEN, then refresh.";
+    press.note = "The chain provider is not answering.";
     return { press, state: null };
   }
 
@@ -213,10 +227,13 @@ export async function loadChain(): Promise<{ press: Press; state: State | null }
         // The same script address can hold an output that is not this press.
       }
     }
-    const wanted =
-      (cardanoNetwork() === "preprod"
-        ? decodedRows.find((row) => row.state.ids.pulpPolicy === PREPROD_POLICIES.pulp)
-        : decodedRows[0]) ?? decodedRows[0];
+    const pulpPolicy =
+      cardanoNetwork() === "preprod"
+        ? PREPROD_POLICIES.pulp
+        : cardanoNetwork() === "mainnet"
+          ? MAINNET_POLICIES.pulp
+          : "";
+    const wanted = (pulpPolicy ? decodedRows.find((row) => row.state.ids.pulpPolicy === pulpPolicy) : decodedRows[0]) ?? decodedRows[0];
     if (wanted) {
       decoded = wanted.value;
       state = wanted.state;

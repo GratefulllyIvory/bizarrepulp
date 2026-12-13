@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-const ROOT = "C:\\Users\\djbb1\\djbb\\bizarrepulp-claims";
+import { pulpDataDir } from "./data-dir";
+
+const ROOT = path.join(pulpDataDir(), "bizarrepulp-claims");
 const IMAGE_TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",

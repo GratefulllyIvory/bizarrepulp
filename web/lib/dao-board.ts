@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
+import { pulpDataFile } from "./data-dir";
 import { BUCKETS, type Bucket, type Shares } from "./dao-share";
 
-const FILE = "C:\\Users\\djbb1\\djbb\\bizarrepulp-dao.json";
+const FILE = pulpDataFile("bizarrepulp-dao.json");
 
 export const PUBLISH = "2026-12-11T00:00:00.000Z";
 export const SUNSET = "2031-12-11T00:00:00.000Z";

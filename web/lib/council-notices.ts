@@ -1,9 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
+import { pulpDataFile } from "./data-dir";
+
 /// Site accounts linked to the council. The file stores emails only.
 /// The council key stays off this machine.
-const SIGNERS = "C:\\Users\\djbb1\\djbb\\bizarrepulp-council-signers.json";
-const NOTICES = "C:\\Users\\djbb1\\djbb\\bizarrepulp-council-notices.json";
+const SIGNERS = pulpDataFile("bizarrepulp-council-signers.json");
+const NOTICES = pulpDataFile("bizarrepulp-council-notices.json");
 
 export type CouncilNotice = {
   proposalId: string;

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { submitChain } from "@/lib/chain-client";
 import { DAEGON_PACKAGE } from "@/lib/daegon-package";
 
 import { btnPrimary, Card, Result } from "./ui";
@@ -79,6 +80,15 @@ export function BuyEdition({ hash }: { hash: string }) {
     setRunning(true);
     setResult(null);
     try {
+      if (wallet.chain === "mainnet") {
+        if (!wallet.connected || wallet.connected.networkId !== 1) {
+          setResult({ ok: false, title: "Connect a mainnet wallet.", lines: ["That wallet signs the purchase."] });
+          return;
+        }
+        setResult(await submitChain(wallet, { action: "mint-edition", contentHash: hash }));
+        await wallet.refresh();
+        return;
+      }
       const response = await fetch("/api/pipeline", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -102,7 +112,7 @@ export function BuyEdition({ hash }: { hash: string }) {
       <FundsLine />
       {pinned ? (
         <button type="button" className={btnPrimary()} disabled={running} onClick={() => void buy()}>
-          {running ? "Working…" : "Buy edition 1 with the local wallet"}
+          {running ? "Working…" : wallet.chain === "mainnet" ? "Buy the next edition" : "Buy edition 1 with the local wallet"}
         </button>
       ) : (
         <p className="text-sm text-body">This record is not the pinned Daegon package. Minting and buying that package is on Publish.</p>

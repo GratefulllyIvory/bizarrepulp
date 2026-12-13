@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { keyName, MAINNET_PAYEE_ADDRESS } from "bizarrepulp-off-chain/desk";
 import { useState } from "react";
 
+import { submitChain } from "@/lib/chain-client";
 import { DAEGON_PACKAGE } from "@/lib/daegon-package";
 import { ada, pulp as formatPulp } from "@/lib/format";
 import type { Press } from "@/lib/types";
@@ -26,6 +27,19 @@ export function FreePulp({ press }: { press: Press }) {
     setBusy(true);
     setClaimQuote(null);
     try {
+      if (wallet.chain === "mainnet") {
+        if (!wallet.connected || wallet.connected.networkId !== 1) {
+          setClaimQuote({ ok: false, title: "Connect a mainnet wallet.", lines: ["The claim is signed in that wallet."] });
+          return;
+        }
+        const payload = await submitChain(wallet, { action: "claim" });
+        setClaimQuote(payload);
+        if (payload.ok) {
+          await wallet.refresh();
+          router.refresh();
+        }
+        return;
+      }
       const response = await fetch("/api/pipeline", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -48,8 +62,8 @@ export function FreePulp({ press }: { press: Press }) {
     <Card kicker="Profile · Free PULP" title="First claim, once">
       <p className="text-sm leading-relaxed text-body">
         {protocol
-          ? `This account can claim ${formatPulp(protocol.freeClaimAmount)} PULP once. Claims are ${protocol.claimsEnabled ? "open" : "closed"}. ${protocol.claimedCount.toLocaleString("en-US")} keys have already claimed. Signing uses the wallet linked to this account.`
-          : "Connect the devnet press to claim."}
+          ? `This account can claim ${formatPulp(protocol.freeClaimAmount)} PULP once. Claims are ${protocol.claimsEnabled ? "open" : "closed"}. ${protocol.claimedCount.toLocaleString("en-US")} keys have already claimed. The connected mainnet wallet signs the claim.`
+          : "The press is not loaded yet."}
       </p>
       <p className="text-sm leading-relaxed text-body">
         That PULP comes from the 3,000,000 free-claim allocation. When that allocation runs out, nothing is added to it.
@@ -74,6 +88,19 @@ export function DeskForms({ press }: { press: Press }) {
     setBusy(true);
     setBuyQuote(null);
     try {
+      if (wallet.chain === "mainnet") {
+        if (!wallet.connected || wallet.connected.networkId !== 1) {
+          setBuyQuote({ ok: false, title: "Connect a mainnet wallet.", lines: ["The purchase is signed in that wallet."] });
+          return;
+        }
+        const payload = await submitChain(wallet, { action: "buy-pulp", pulp: pulpAmount });
+        setBuyQuote(payload);
+        if (payload.ok) {
+          await wallet.refresh();
+          router.refresh();
+        }
+        return;
+      }
       const response = await fetch("/api/pipeline", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -97,7 +124,7 @@ export function DeskForms({ press }: { press: Press }) {
       <Card kicker="Floor" title="Buy PULP">
         <FundsLine />
         <p className="text-sm leading-relaxed text-body">
-          The floor is {protocol ? protocol.pulpPerAda : "100"} PULP for 1 ADA. The schedule pairs the first 100,000 ADA of purchases with 10,000,000 PULP set aside from stake and locks that pair in the pool. ADA after that is paid to the mainnet payee below, in the same transaction. This signs the purchase with the wallet linked to the signed-in account.
+          The floor is 100 PULP for 1 ADA. Enter a whole number of PULP. The schedule pairs the first 100,000 ADA of purchases with 10,000,000 PULP set aside from stake and locks that pair in the pool. ADA after that is paid to the mainnet payee below, in the same transaction. The connected wallet signs the purchase.
         </p>
         <p className="font-mono text-[11px] break-all text-muted">Mainnet payee {MAINNET_PAYEE_ADDRESS}</p>
         {protocol ? (
@@ -318,6 +345,7 @@ export function SwapDesk({ press }: { press: Press }) {
 }
 
 export function PublishForm({ press }: { press: Press }) {
+  const wallet = useWallet();
   const [acknowledged, setAcknowledged] = useState(false);
   const [title, setTitle] = useState(DAEGON_PACKAGE.title);
   const [hash, setHash] = useState(DAEGON_PACKAGE.packageHash);
@@ -366,7 +394,7 @@ export function PublishForm({ press }: { press: Press }) {
           <p className="mt-2 break-all font-mono text-[11px] text-steam">{DAEGON_PACKAGE.packageHash || DAEGON_PACKAGE.directory}</p>
         </section>
         <p className="text-sm leading-relaxed text-body">
-          Royalty is {min}% to {max}%, set here and kept. The mint price must divide by {den}. This checker only tests those rules. The pipeline above is what scans, pins, and submits.
+          Royalty is {min}% to {max}%, set here and kept. The mint price must divide by {den}. Check tests those rules. Register on mainnet asks the connected wallet to sign the game record.
         </p>
         <div className={`grid gap-4 ${acknowledged ? "" : "pointer-events-none opacity-40"}`}>
           <Field label="Title">
@@ -397,16 +425,47 @@ export function PublishForm({ press }: { press: Press }) {
           <Field label="Royalty address">
             <input className={fieldClass} value={address} onChange={(event) => setAddress(event.target.value)} placeholder="addr_test1…" />
           </Field>
-          <button
-            type="button"
-            disabled={!acknowledged}
-            className={btnPrimary("disabled:opacity-40")}
-            onClick={() =>
-              void ask({ action: "publish", acknowledged, title, hash, copies, price, royalty, allowAda, allowPulp, address }).then(setResult)
-            }
-          >
-            Check this edition
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={!acknowledged}
+              className={btnGhost("disabled:opacity-40")}
+              onClick={() =>
+                void ask({ action: "publish", acknowledged, title, hash, copies, price, royalty, allowAda, allowPulp, address }).then(setResult)
+              }
+            >
+              Check this edition
+            </button>
+            <button
+              type="button"
+              disabled={!acknowledged}
+              className={btnPrimary("disabled:opacity-40")}
+              onClick={() => {
+                if (!wallet.connected || wallet.connected.networkId !== 1) {
+                  setResult({ ok: false, title: "Connect a mainnet wallet.", lines: ["That wallet signs the game record."] });
+                  return;
+                }
+                const bps = Number(royalty);
+                if (!Number.isFinite(bps)) {
+                  setResult({ ok: false, title: "Royalty percent is not a number.", lines: [] });
+                  return;
+                }
+                void submitChain(wallet, {
+                  action: "publish",
+                  contentHash: hash,
+                  title,
+                  maxCopies: copies,
+                  royaltyBps: String(Math.round(bps * 100)),
+                  mintPrice: price,
+                  allowAda,
+                  allowPulp,
+                  royaltyAddress: address || wallet.connected.address,
+                }).then(setResult);
+              }}
+            >
+              Register on mainnet
+            </button>
+          </div>
         </div>
         <Result value={result} />
       </Card>

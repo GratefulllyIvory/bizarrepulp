@@ -3,12 +3,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { readSession } from "@/lib/account-server";
+import { pulpDataDir } from "@/lib/data-dir";
 import { paymentKey } from "@/lib/keys";
 import { loadChain } from "@/lib/state";
 
 export const dynamic = "force-dynamic";
 
-const ROOT = "C:\\Users\\djbb1\\djbb\\bizarrepulp-gallery";
+const ROOT = path.join(pulpDataDir(), "bizarrepulp-gallery");
 const TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",

@@ -18,6 +18,10 @@
     "./node": {
       "types": "./dist/node.d.ts",
       "import": "./dist/node.js"
+    },
+    "./browser": {
+      "types": "./dist/browser-tx.d.ts",
+      "import": "./dist/browser-tx.js"
     }
   },
   "files": [

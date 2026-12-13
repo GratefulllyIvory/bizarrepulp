@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 
 import { readSession } from "@/lib/account-server";
+import { cardanoNetwork } from "@/lib/provider";
 
 export const dynamic = "force-dynamic";
 
@@ -79,6 +80,16 @@ function run(step: string, args: string[], actor: string | null): Promise<StepRe
 }
 
 export async function POST(request: Request) {
+  if (cardanoNetwork() === "mainnet") {
+    return Response.json(
+      {
+        ok: false,
+        title: "Mainnet actions are signed in your wallet.",
+        lines: ["This desk does not sign mainnet with a local key."],
+      },
+      { status: 403 },
+    );
+  }
   if (!localHost(request)) {
     return Response.json({ ok: false, title: "The pipeline runs only on localhost.", lines: [] }, { status: 403 });
   }

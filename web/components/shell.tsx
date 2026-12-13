@@ -34,15 +34,17 @@ function Banner() {
         const response = await fetch("/api/devnet", { cache: "no-store" });
         const body = (await response.json()) as {
           online?: boolean;
+          indexer?: string;
           slot?: number | null;
           height?: number | null;
           epoch?: number | null;
         };
         if (gone) return;
+        const indexer = body.indexer || "provider";
         setLine(
           body.online
-            ? `Yano devnet · slot ${body.slot ?? "—"} · block ${body.height ?? "—"} · epoch ${body.epoch ?? "—"} · not mainnet`
-            : "Yano is not answering on port 7070",
+            ? `${indexer} · slot ${body.slot ?? "—"} · block ${body.height ?? "—"} · epoch ${body.epoch ?? "—"}`
+            : `${indexer} is not answering`,
         );
       } catch {
         if (!gone) setLine("Yano is not answering on port 7070");
@@ -77,13 +79,15 @@ export function Shell({
   children,
   initial,
   account,
+  chain = "preview",
 }: {
   children: React.ReactNode;
   initial?: DeskBalance | null;
   account?: AccountView;
+  chain?: string;
 }) {
   return (
-    <WalletProvider initial={initial}>
+    <WalletProvider initial={initial} chain={chain}>
       <AccountProvider initial={account}>
         <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-steam focus:px-3 focus:py-2 focus:text-header">
           Skip to content
