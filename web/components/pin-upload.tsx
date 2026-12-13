@@ -9,6 +9,7 @@ type PinResult = {
   sha256?: string;
   bytes?: number;
   bucket?: string | null;
+  ipfs?: string | null;
   lines?: string[];
 };
 
@@ -40,7 +41,7 @@ export function PinUpload() {
       <p className="text-[11px] font-semibold tracking-wide text-steam uppercase">Real pin</p>
       <h2 className="text-lg font-semibold text-white">Pin a package</h2>
       <p className="text-sm leading-relaxed text-body">
-        This stores the bytes by their hash on this desk and, when the pin bucket is set, in S3. It does not register a game or mint a key. Sign in first. The file can be a zip up to 200 MB.
+        This stores the bytes by their hash on this desk. When this desk has its IPFS node, the same bytes are pinned there and announced on the public network. The package hash stays the SHA-256. The IPFS address is separate, because a large file is stored in pieces. It does not register a game or mint a key. Sign in first. The file can be a zip up to 200 MB.
       </p>
       <input
         type="file"
@@ -54,6 +55,7 @@ export function PinUpload() {
         <div className="space-y-1 text-sm">
           <p className={result.ok ? "text-white" : "text-pink"}>{result.title}</p>
           {result.cid ? <p className="font-mono text-[11px] break-all text-steam">{result.cid}</p> : null}
+          {result.ipfs ? <p className="font-mono text-[11px] break-all text-steam">IPFS {result.ipfs}</p> : null}
           {result.sha256 ? <p className="font-mono text-[11px] break-all text-muted">{result.sha256}</p> : null}
           {result.bucket ? <p className="text-xs text-muted">Bucket {result.bucket}</p> : null}
           {result.lines?.map((line) => (

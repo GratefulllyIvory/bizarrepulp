@@ -37,7 +37,33 @@ export type StoredPin = {
   bytes: number;
   local: boolean;
   bucket: string | null;
+  /** UnixFS CID from the local Kubo node. Null when no public node is configured. */
+  ipfs: string | null;
 };
+
+/**
+ * Ask the desk's Kubo node to pin the same bytes and announce them.
+ * A large file becomes a UnixFS DAG, so this CID is not the raw desk CID.
+ */
+async function publishToIpfs(bytes: Buffer): Promise<string | null> {
+  const api = process.env.PULP_IPFS_API?.trim();
+  if (!api) return null;
+  const endpoint = new URL("/api/v0/add", api);
+  endpoint.searchParams.set("cid-version", "1");
+  endpoint.searchParams.set("pin", "true");
+  endpoint.searchParams.set("raw-leaves", "true");
+  const body = new FormData();
+  body.append("file", new Blob([new Uint8Array(bytes)]), "package");
+  const response = await fetch(endpoint, { method: "POST", body, signal: AbortSignal.timeout(50_000) });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`The IPFS node refused the pin (${response.status}).`);
+  const line = text.trim().split(/\r?\n/).filter(Boolean).at(-1);
+  if (!line) throw new Error("The IPFS node returned an empty pin.");
+  const parsed = JSON.parse(line) as { Hash?: string };
+  const hash = parsed.Hash ?? "";
+  if (!/^baf[a-z2-7]+$/.test(hash)) throw new Error("The IPFS node returned an unexpected CID.");
+  return hash;
+}
 
 /** Content-address the bytes on this desk, and in the pin bucket when one is configured. */
 export async function storePin(bytes: Buffer): Promise<StoredPin> {
@@ -60,5 +86,6 @@ export async function storePin(bytes: Buffer): Promise<StoredPin> {
       }),
     );
   }
-  return { cid, sha256, bytes: bytes.length, local: true, bucket };
+  const ipfs = await publishToIpfs(bytes);
+  return { cid, sha256, bytes: bytes.length, local: true, bucket, ipfs };
 }

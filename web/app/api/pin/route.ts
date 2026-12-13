@@ -23,7 +23,11 @@ export async function POST(request: Request) {
     const stored = await storePin(bytes);
     return Response.json({
       ok: true,
-      title: stored.bucket ? "The package is pinned in the platform bucket." : "The package is pinned on this desk.",
+      title: stored.ipfs
+        ? "The package is pinned on the public IPFS node."
+        : stored.bucket
+          ? "The package is pinned in the platform bucket."
+          : "The package is pinned on this desk.",
       ...stored,
     });
   } catch (caught) {
