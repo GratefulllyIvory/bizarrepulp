@@ -46,8 +46,13 @@ export type BuiltChainTx = {
   bytes: number;
 };
 
-const LANE_BLOCK =
-  "Buy, claim, and mint spend the protocol. That spend also runs the pool lane, whose script is 14,766 bytes. Together with the protocol and board scripts the transaction is over 16,384 bytes, and the lane stake credential is not registered. Those reference scripts are not on mainnet yet.";
+const REFERENCE_SCRIPTS = [
+  ["pool", "poolStake", "poolLane"],
+  ["protocol", "protocolHash", "protocol"],
+  ["board", "boardHash", "board"],
+  ["game", "gameHash", "game"],
+  ["key", "keyPolicy", "key"],
+] as const;
 
 function koios(): KoiosProvider {
   const inner = new KoiosProvider("api");
@@ -167,7 +172,7 @@ async function finish(built: { tx: string }, provider: KoiosProvider): Promise<B
   const canonical = canonicalize(built.tx);
   const partialTx = await correctScriptDataHash(canonical, provider);
   const bytes = partialTx.length / 2;
-  if (bytes > MAX_TX_BYTES) throw new Error(LANE_BLOCK);
+  if (bytes > MAX_TX_BYTES) throw new Error(`The transaction is ${bytes.toLocaleString("en-US")} bytes. Cardano accepts 16,384.`);
   const checked = Transaction.fromCbor(partialTx as never);
   if (!checked.body().scriptDataHash()) throw new Error("The corrected transaction has no script data hash.");
   return { partialTx, bytes };
@@ -184,6 +189,29 @@ async function poolLaneReady(protocol: PulpProtocol): Promise<boolean> {
   return rows.some((row) => row.name === "pool" && row.registered);
 }
 
+function scriptsFor(action: ChainAction): string[] {
+  if (action === "mint-edition") return ["pool", "protocol", "board", "game", "key"];
+  if (action === "claim" || action === "buy-pulp") return ["pool", "protocol", "board"];
+  return [];
+}
+
+async function attachReferences(protocol: PulpProtocol, provider: KoiosProvider): Promise<Set<string>> {
+  const byHash = new Map<string, { name: string; code: string }>();
+  for (const [name, hashKey, codeKey] of REFERENCE_SCRIPTS) {
+    byHash.set(protocol.bound[hashKey].toLowerCase(), { name, code: protocol.bound[codeKey] });
+  }
+  const found = new Set<string>();
+  const utxos = await provider.fetchAddressUTxOs(COUNCIL_ADDRESS);
+  for (const utxo of utxos) {
+    const hash = utxo.output.scriptHash?.toLowerCase();
+    const match = hash ? byHash.get(hash) : undefined;
+    if (!match || found.has(match.name)) continue;
+    protocol.noteReference(match.code, utxo);
+    found.add(match.name);
+  }
+  return found;
+}
+
 export async function buildUserAction(request: ChainRequest): Promise<BuiltChainTx> {
   const payer = partyOf(request.changeAddress);
   if (!request.changeAddress.startsWith("addr1")) throw new Error("A mainnet wallet address is required.");
@@ -191,8 +219,17 @@ export async function buildUserAction(request: ChainRequest): Promise<BuiltChain
   if (utxos.length === 0) throw new Error("The wallet returned no outputs it can spend.");
   const provider = koios();
   const protocol = protocolFor(provider, payer, utxos);
-  if (request.action === "claim" || request.action === "buy-pulp" || request.action === "mint-edition") {
-    if (!(await poolLaneReady(protocol))) throw new Error(LANE_BLOCK);
+  const needs = scriptsFor(request.action);
+  if (needs.length > 0) {
+    const found = await attachReferences(protocol, provider);
+    const missing = needs.filter((name) => !found.has(name));
+    if (missing.length > 0) {
+      const label = request.action === "mint-edition" ? "mint" : request.action === "claim" ? "claim" : "purchase";
+      throw new Error(
+        `A PULP ${label} points at the ${missing.join(", ")} reference ${missing.length === 1 ? "script" : "scripts"}. ${missing.length === 1 ? "That output is" : "Those outputs are"} not on mainnet yet.`,
+      );
+    }
+    if (!(await poolLaneReady(protocol))) throw new Error("The pool lane stake credential is not registered yet.");
   }
   if (request.action === "claim") return finish(await protocol.freeClaim(payer, { changeAddress: payer.address, utxos } as never), provider);
   if (request.action === "buy-pulp") {
