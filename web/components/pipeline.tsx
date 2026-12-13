@@ -25,6 +25,7 @@ export function Pipeline() {
   const wallet = useWallet();
   const [running, setRunning] = useState<string | null>(null);
   const [result, setResult] = useState<Quote>(null);
+  if (wallet.chain === "mainnet") return null;
 
   async function run(step: string) {
     setRunning(step);

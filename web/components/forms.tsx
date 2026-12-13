@@ -515,7 +515,7 @@ function heldCopy(unit: string, policy: string, games: Press["games"]): { label:
 }
 
 export function Holdings({ press }: { press: Press }) {
-  const { connected } = useWallet();
+  const { connected, chain } = useWallet();
   const protocol = press.protocol;
   const pulpUnit = protocol ? `${protocol.pulpPolicy}50554c50` : "";
   const pulpAsset = connected?.balance.find((asset) => asset.unit === pulpUnit);
@@ -544,7 +544,7 @@ export function Holdings({ press }: { press: Press }) {
             </p>
           </div>
         ) : (
-          <p className="text-sm text-body">Connect the local test wallet from the header. It is a funded devnet key. Browser wallets do not see this Yano node. The free claim uses that payment key, once.</p>
+          <p className="text-sm text-body">{chain === "mainnet" ? "Connect a mainnet wallet. This site does not hold a spend key." : "Connect the local test wallet from the header. It is a funded devnet key. Browser wallets do not see this Yano node. The free claim uses that payment key, once."}</p>
         )}
       </Card>
       <Card kicker="02 · Library" title="Keys in this wallet">

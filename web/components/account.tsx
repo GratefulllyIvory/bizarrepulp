@@ -406,9 +406,11 @@ function SignedIn({
 }
 
 function WalletChoices() {
-  const { installed, connected, connect, connectLocal, disconnect } = useWallet();
+  const { chain, installed, connected, connect, connectLocal, disconnect } = useWallet();
+  const mainnet = chain === "mainnet";
   return (
     <div className="mt-4 border-t border-white/10 pt-3">
+      {mainnet ? null : (
       <button
         type="button"
         onClick={() => void connectLocal()}
@@ -419,6 +421,7 @@ function WalletChoices() {
         Local devnet wallet
         {connected?.name === "local" ? <span className="mt-0.5 block font-mono text-[10px] text-muted">{short(connected.address)}</span> : null}
       </button>
+      )}
       <div className="grid grid-cols-2 gap-1.5">
         {WALLETS.map((item) => {
           const ready = installed.includes(item.id);
@@ -439,7 +442,9 @@ function WalletChoices() {
         })}
       </div>
       <p className="mt-3 text-[11px] leading-relaxed text-muted">
-        This key is funded on the Yano devnet. A browser extension can be installed and still have no wallet inside it, and it still cannot see this node. Swap quotes do not submit. Buy PULP, key sales, and publish do.
+        {mainnet
+          ? "Connect a mainnet wallet. Buy, claim, publish, and mint ask that wallet to sign. This site does not hold a spend key."
+          : "This key is funded on the Yano devnet. A browser extension can be installed and still have no wallet inside it, and it still cannot see this node. Swap quotes do not submit. Buy PULP, key sales, and publish do."}
       </p>
       {connected ? (
         <button type="button" onClick={disconnect} className="mt-2 text-xs text-steam">

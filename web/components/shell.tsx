@@ -24,8 +24,9 @@ const NAV = [
   { href: "/whitepaper", label: "White Paper" },
 ];
 
-function Banner() {
-  const [line, setLine] = useState("Local devnet · reading Yano");
+function Banner({ chain }: { chain: string }) {
+  const mainnet = chain === "mainnet";
+  const [line, setLine] = useState(mainnet ? "Mainnet · reading Koios" : "Local devnet · reading Yano");
 
   useEffect(() => {
     let gone = false;
@@ -47,7 +48,7 @@ function Banner() {
             : `${indexer} is not answering`,
         );
       } catch {
-        if (!gone) setLine("Yano is not answering on port 7070");
+        if (!gone) setLine(mainnet ? "Koios is not answering" : "Yano is not answering on port 7070");
       }
     }
     void tick();
@@ -107,7 +108,7 @@ export function Shell({
             <Notes />
             <AccountButton />
           </div>
-          <Banner />
+          <Banner chain={chain} />
         </header>
         <main id="content" className="mx-auto max-w-[1440px] px-4 py-6 md:px-6">
           {children}

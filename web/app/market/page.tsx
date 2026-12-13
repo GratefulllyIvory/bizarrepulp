@@ -45,7 +45,7 @@ export default async function MarketPage({ searchParams }: { searchParams: Promi
 
       <section className="space-y-2">
         <h2 className="text-sm font-semibold text-white">Still at the scripts</h2>
-        <p className="max-w-2xl text-xs text-muted">This devnet indexer does not return wallet history, so completed sales and transfers are not listed.</p>
+        <p className="max-w-2xl text-xs text-muted">Completed sales and transfers are not listed. This page shows the records still sitting at the scripts.</p>
         <ul className="grid gap-1 text-sm">
           {press.games.map((game) => (
             <li key={game.tx} className="text-body">

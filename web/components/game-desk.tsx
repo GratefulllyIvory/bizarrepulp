@@ -288,7 +288,7 @@ function money(listing: { price: string; currency: string }) {
               onClick={() =>
                 setSign({
                   title: `Buy edition ${offer.edition}`,
-                  lines: [`Sign a devnet purchase of edition ${offer.edition} for ${money(offer)}.`, "The linked wallet pays. The key lands on that address. Owning one copy does not block the next."],
+                  lines: [`Sign a ${wallet.chain === "mainnet" ? "mainnet" : "devnet"} purchase of edition ${offer.edition} for ${money(offer)}.`, "The linked wallet pays. The key lands on that address. Owning one copy does not block the next."],
                   body: { step: "votea-buy", edition: offer.edition, currency: offer.currency, hash: game.hash },
                 })
               }

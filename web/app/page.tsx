@@ -5,6 +5,7 @@ import { DAEGON_PACKAGE, packageArt } from "@/lib/daegon-package";
 import { ada, count, pulp, short } from "@/lib/format";
 import { packageByHash } from "@/lib/packages";
 import { salesThisMonth } from "@/lib/sales";
+import { cardanoNetwork } from "@/lib/provider";
 import { loadChain } from "@/lib/state";
 import { artFor, storefrontFor } from "@/lib/storefront";
 
@@ -130,7 +131,7 @@ export default async function HomePage() {
 
       <section className="space-y-3 rounded-md bg-panel px-4 py-4">
         <div className="flex items-baseline justify-between gap-4">
-          <h2 className="text-lg font-semibold text-white">{live ? "PULP on this devnet" : "Opening schedule"}</h2>
+          <h2 className="text-lg font-semibold text-white">{live ? (cardanoNetwork() === "mainnet" ? "PULP on mainnet" : "PULP on this devnet") : "Opening schedule"}</h2>
           <p className="font-mono text-xs text-steam">{pulp(total)} PULP</p>
         </div>
         <div className="flex h-2 overflow-hidden rounded-full bg-panel-2">
