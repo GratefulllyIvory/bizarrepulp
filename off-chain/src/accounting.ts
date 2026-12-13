@@ -232,14 +232,15 @@ export function initialBuckets(genesis: bigint): Buckets {
 /// Ten 365-day years. Not `yearMs`, so a short preprod year cannot open the idle split.
 export const IDLE_MS = 10n * 365n * 24n * 60n * 60n * 1000n;
 
+/** A council signature or a passed Operate. Both idle clocks move together. */
 export function noteCouncil(b: Buckets, now: bigint): Buckets {
-  if (now < b.councilMs) throw new Error("council: clock");
-  return { ...b, councilMs: now };
+  if (now < b.councilMs || now < b.discretionaryMs) throw new Error("council: clock");
+  return { ...b, councilMs: now, discretionaryMs: now };
 }
 
+/** Same clocks as `noteCouncil`. Operate calls this after the spend. */
 export function noteDiscretionary(b: Buckets, now: bigint): Buckets {
-  if (now < b.discretionaryMs) throw new Error("discretionary: clock");
-  return { ...b, discretionaryMs: now };
+  return noteCouncil(b, now);
 }
 
 export function applyReleaseIdle(b: Buckets, now: bigint): Buckets {

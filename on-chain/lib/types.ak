@@ -345,7 +345,7 @@ pub type Action {
   SettleReplenish
   /// One voting juror collects the pay fixed at execute.
   WithdrawJury { proposal_id: Int, juror: ByteArray }
-  /// Council signature only. Refreshes `council_ms` and moves no PULP.
+  /// Council signature only. Refreshes both idle clocks and moves no PULP.
   Attest
   /// After ten years with no council signature and no Operate, split the remaining treasury.
   ReleaseIdle

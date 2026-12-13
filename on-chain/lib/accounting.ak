@@ -419,16 +419,16 @@ pub fn apply_ops_cap(b: Buckets, amount: Int) -> Buckets {
   Buckets { ..b, ops_cap: amount }
 }
 
-/// A council signature on this UTxO. The annual schedule does not call this.
+/// A council signature or a passed Operate. Both idle clocks move together.
+/// The annual schedule does not call this.
 pub fn note_council(b: Buckets, now: Int) -> Buckets {
-  expect now >= b.council_ms
-  Buckets { ..b, council_ms: now }
+  expect now >= b.council_ms && now >= b.discretionary_ms
+  Buckets { ..b, council_ms: now, discretionary_ms: now }
 }
 
-/// A passed Operate, which is the only discretionary spend. The annual schedule does not call this.
+/// Same clocks as `note_council`. Operate calls this after the spend.
 pub fn note_discretionary(b: Buckets, now: Int) -> Buckets {
-  expect now >= b.discretionary_ms
-  Buckets { ..b, discretionary_ms: now }
+  note_council(b, now)
 }
 
 /// Half of what remains, rounded down, joins purchasable. The rest, including one odd base unit, joins the DAO.
@@ -883,9 +883,14 @@ test idle_split_gives_the_odd_base_unit_to_the_dao() {
   out.platform == 0 && out.purchasable == purchasable0 + 2 && out.dao == dao0 + 3
 }
 
-test attest_resets_only_the_council_clock() {
+test council_signature_resets_both_clocks() {
   let b = note_council(initial_buckets(0), 5)
-  b.council_ms == 5 && b.discretionary_ms == 0 && b.platform == platform0
+  b.council_ms == 5 && b.discretionary_ms == 5 && b.platform == platform0
+}
+
+test clocks_stay_together_after_operate() {
+  let b = note_discretionary(note_council(initial_buckets(0), 5), 9)
+  b.council_ms == 9 && b.discretionary_ms == 9
 }
 
 fn advance_years(b: Buckets, p: Params, n: Int) -> Buckets {
