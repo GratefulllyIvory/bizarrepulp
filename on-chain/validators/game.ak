@@ -7,8 +7,10 @@ use cardano/address.{Script}
 use cardano/assets.{AssetName, PolicyId}
 use cardano/assets
 use cardano/transaction.{Input, OutputReference, Transaction}
-use txutil.{inline, live, only_out, only_script, qty, signed, sole_policy}
-use types.{Game, State}
+use sale.{edition_open}
+use txutil.{inline, live, lower_time, only_out, only_script, qty, signed, sole_policy}
+use jury.{delists}
+use types.{Copyright, Game, Proposal, State}
 
 pub type NameParts {
   hash: ByteArray,
@@ -18,6 +20,9 @@ pub type NameParts {
 pub type GameAct {
   Expand { max_copies: Int }
   MintEdition
+  SetAdult { adult: Bool }
+  SetDelisted { delisted: Bool }
+  SetTags { tags: Int }
 }
 
 pub fn key_name(hash: ByteArray, edition: Int) -> ByteArray {
@@ -28,7 +33,9 @@ pub fn key_name(hash: ByteArray, edition: Int) -> ByteArray {
 validator game_nft(protocol_hash: ByteArray, settings_policy: PolicyId, settings_name: AssetName) {
   mint(info: Game, policy_id, tx: Transaction) {
     expect live(tx, settings_policy, settings_name)
-    expect length(info.content_hash) == 32
+    expect signed(tx, info.owner)
+    expect length(info.content_hash) == 32 && length(info.royalty_pkh) == 28
+    expect !info.delisted
     expect info.minted == 0 && info.max_copies > 0 && info.mint_price > 0
     expect info.allow_ada || info.allow_pulp
     let proto = only_script(tx.reference_inputs, protocol_hash)
@@ -47,10 +54,10 @@ validator game_nft(protocol_hash: ByteArray, settings_policy: PolicyId, settings
   }
 }
 
-validator game(protocol_hash: ByteArray, settings_policy: PolicyId, settings_name: AssetName) {
+validator game(protocol_hash: ByteArray, settings_policy: PolicyId, settings_name: AssetName, council_pkh: ByteArray) {
   spend(datum: Option<Game>, act: GameAct, self: OutputReference, tx: Transaction) {
     expect Some(before) = datum
-    expect live(tx, settings_policy, settings_name)
+    expect live(tx, settings_policy, settings_name) && length(council_pkh) == 28
     let own = own_output(tx, self)
     expect Script(hash) = own.address.payment_credential
     let cont = only_out(tx.outputs, hash)
@@ -63,11 +70,40 @@ validator game(protocol_hash: ByteArray, settings_policy: PolicyId, settings_nam
         after == Game { ..before, max_copies }
       }
       MintEdition -> {
+        expect edition_open(before)
         expect after == Game { ..before, minted: before.minted + 1 }
         expect after.minted <= after.max_copies
         let proto = only_script(tx.inputs, protocol_hash)
         expect state: State = inline(proto.output)
         one_token(tx.mint, state.ids.key_policy, key_name(before.content_hash, after.minted))
+      }
+      SetAdult { adult } -> {
+        if adult {
+          expect signed(tx, before.owner) || signed(tx, council_pkh)
+        } else {
+          expect signed(tx, council_pkh)
+        }
+        after == Game { ..before, adult }
+      }
+      SetDelisted { delisted } -> {
+        expect delisted && !before.delisted
+        expect after == Game { ..before, delisted: True }
+        let proto = only_script(tx.inputs, protocol_hash)
+        expect state: State = inline(proto.output)
+        let prop_in = only_script(tx.inputs, state.ids.proposal_hash)
+        expect Proposal { id, kind, yes, no, start, end, executed } = inline(prop_in.output)
+        expect !executed && lower_time(tx) >= end
+        expect Copyright { game_hash, jury, .. } = kind
+        expect delists(jury, yes, no)
+        expect game_hash == before.content_hash
+        let prop_out = only_out(tx.outputs, state.ids.proposal_hash)
+        expect Proposal { id: id2, kind: kind2, yes: yes2, no: no2, start: start2, end: end2, executed: done } =
+          inline(prop_out)
+        done && id2 == id && kind2 == kind && yes2 == yes && no2 == no && start2 == start && end2 == end
+      }
+      SetTags { tags } -> {
+        expect signed(tx, before.owner)
+        after == Game { ..before, tags }
       }
     }
   }
@@ -90,6 +126,7 @@ validator key(protocol_hash: ByteArray, settings_policy: PolicyId, settings_name
     let gout = only_out(tx.outputs, before.ids.game_hash)
     expect info: Game = inline(gin.output)
     expect next: Game = inline(gout)
+    expect edition_open(info) && edition_open(next)
     expect next == Game { ..info, minted: info.minted + 1 } && next.minted <= next.max_copies
     expect one_token(tx.mint, policy_id, key_name(info.content_hash, next.minted))
     after.buckets == apply_spent(before.buckets, before.params, info.mint_price).buckets

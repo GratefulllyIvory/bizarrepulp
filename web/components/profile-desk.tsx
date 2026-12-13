@@ -51,7 +51,16 @@ export function ProfileDesk({
   const art = collected.find((item) => item.art)?.art;
 
   function nativePrice(): string | null {
-    if (currency === "pulp") return /^\d+$/.test(price) && price !== "0" ? price : null;
+    if (currency === "pulp") {
+      if (!/^\d+(\.\d{1,6})?$/.test(price)) return null;
+      const [whole, frac = ""] = price.split(".");
+      try {
+        const base = BigInt(whole) * 1_000_000n + BigInt(frac.padEnd(6, "0"));
+        return base > 0n ? base.toString() : null;
+      } catch {
+        return null;
+      }
+    }
     if (!/^\d+(\.\d{1,6})?$/.test(price)) return null;
     const [whole, frac = ""] = price.split(".");
     try {
@@ -75,7 +84,7 @@ export function ProfileDesk({
     if (!sign?.hash) return;
     const amount = nativePrice();
     if (!amount) {
-      setResult({ ok: false, title: currency === "ada" ? "Enter an ADA price, up to 6 decimal places." : "Enter a whole PULP price.", lines: [] });
+      setResult({ ok: false, title: currency === "ada" ? "Enter an ADA price, up to 6 decimal places." : "Enter a PULP price, up to 6 decimal places.", lines: [] });
       return;
     }
     setBusy(true);

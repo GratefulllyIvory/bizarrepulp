@@ -1,7 +1,6 @@
-/// Opening stake-pool roster. The same 28-byte ids are baked into
-/// `on-chain/lib/accounting.ak` as `opening_seats`. A passed SetPools
-/// proposal replaces the whole list. Weights are the allocation record.
-/// IssueStake still pays a delegator key and does not read this list.
+/// Opening stake-pool directory. The same 28-byte ids are baked into
+/// `on-chain/lib/seats.ak` as `opening_seats`. The chain stores ten seats,
+/// not this weight list. Weights stay here for the desk directory.
 
 export type Seat = {
   poolId: string;

@@ -23,7 +23,7 @@ export default async function PoolPage() {
           <div className="h-full bg-pink" style={{ width: `${Math.min(100, pct)}%` }} />
         </div>
         <p className="mt-3 text-xs leading-relaxed text-muted">
-          Buying PULP from the desk is always 100 for 1 ADA. The schedule pairs the first 78,540,000 ADA with 7,854,000,000 PULP set aside from the stake allocation. That pair locks into the pool and stays there as the swap base, about $18.1 million of on-ramp and off-ramp liquidity. Later purchase ADA is paid to the purchasable payee. On mainnet that payee is the address below. This local press still pays its own key, and its seed is still 100,000 ADA.
+          Buying PULP from the desk is always 100 for 1 ADA. The schedule pairs the first 100,000 ADA with 10,000,000 PULP set aside from the stake allocation. That pair locks into the pool and stays there as the swap base. Later purchase ADA is paid to the purchasable payee. On mainnet that payee is the address below. This local press still pays its own key.
         </p>
         <p className="mt-2 text-xs text-body">
           {ada(filled)} ADA of {ada(cap)} counted.

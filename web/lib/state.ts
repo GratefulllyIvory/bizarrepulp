@@ -1,9 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
-
 import { deserializeDatum } from "@meshsdk/core";
 import { scriptHashToBech32 } from "@meshsdk/core-cst";
 import {
+  claimedListOnDatum,
   decodeGame,
   decodeListing,
   decodePosition,
@@ -15,13 +13,17 @@ import {
   type State,
 } from "bizarrepulp-off-chain/desk";
 
-import { hexText } from "./format";
+import { hexText, pulp } from "./format";
 import { LOCAL_SCRIPTS } from "./local-devnet";
+import { PREPROD_POLICIES, PREPROD_SCRIPTS } from "./preprod";
+import { addressUtxos, cardanoNetwork, chainTip, providerLabel, type ChainUtxo } from "./provider";
 import type { Press } from "./types";
 
-type YanoUtxo = {
-  tx_hash?: string;
-  inline_datum?: string | null;
+type YanoUtxo = ChainUtxo & {
+  slot?: number;
+  block_slot?: number;
+  blockSlot?: number;
+  outputIndex?: number;
 };
 
 const EMPTY: Press = {
@@ -29,7 +31,7 @@ const EMPTY: Press = {
   slot: null,
   height: null,
   epoch: null,
-  indexer: "http://localhost:7070/api/v1/",
+  indexer: "koios:preprod",
   note: null,
   protocol: null,
   games: [],
@@ -40,36 +42,41 @@ const EMPTY: Press = {
 };
 
 export function indexerUrl(): string {
-  const fromEnv = process.env.INDEXER_URL?.trim();
-  if (fromEnv) return fromEnv.endsWith("/") ? fromEnv : `${fromEnv}/`;
-  const envPath = path.join(process.cwd(), "..", ".env");
-  if (existsSync(envPath)) {
-    const line = readFileSync(envPath, "utf8")
-      .split(/\r?\n/)
-      .find((item) => item.startsWith("INDEXER_URL="));
-    const value = line?.slice("INDEXER_URL=".length).trim();
-    if (value) return value.endsWith("/") ? value : `${value}/`;
+  return providerLabel();
+}
+
+function activeScripts() {
+  if (cardanoNetwork() === "preprod") {
+    return {
+      ...LOCAL_SCRIPTS,
+      protocol: PREPROD_SCRIPTS.protocol,
+      game: PREPROD_SCRIPTS.game,
+      market: PREPROD_SCRIPTS.market,
+      position: PREPROD_SCRIPTS.position,
+      proposal: PREPROD_SCRIPTS.proposal,
+      voucher: PREPROD_SCRIPTS.voucher,
+    };
   }
-  return "http://localhost:7070/api/v1/";
+  return LOCAL_SCRIPTS;
 }
 
 function scriptAddress(hash: string): string {
   return String(scriptHashToBech32(hash, undefined, 0, false));
 }
 
-async function yano(indexer: string, suffix: string): Promise<unknown> {
-  const response = await fetch(`${indexer}${suffix}`, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!response.ok) throw new Error(`${suffix} returned ${response.status}`);
-  return response.json();
+async function utxos(hash: string): Promise<YanoUtxo[]> {
+  return addressUtxos(scriptAddress(hash));
 }
 
-async function utxos(indexer: string, hash: string): Promise<YanoUtxo[]> {
-  const address = scriptAddress(hash);
-  const body = await yano(indexer, `addresses/${address}/utxos`);
-  return Array.isArray(body) ? (body as YanoUtxo[]) : [];
+function finite(value: number | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function placed(utxo: YanoUtxo): { slot: number | null; outputIndex: number | null } {
+  return {
+    slot: finite(utxo.slot) ?? finite(utxo.block_slot) ?? finite(utxo.blockSlot),
+    outputIndex: finite(utxo.output_index) ?? finite(utxo.outputIndex),
+  };
 }
 
 function datum(utxo: YanoUtxo): unknown | null {
@@ -86,18 +93,46 @@ function kindLabel(kind: Kind): string {
   if (kind.kind === "setClaims") {
     return kind.enabled ? `Claims open at ${kind.amount.toString()} PULP` : "Claims closed";
   }
-  if (kind.kind === "setPools") return `Replace the stake roster (${kind.pools.length} pools)`;
-  return `Splits ${kind.purchasable}/${kind.dao}/${kind.stake}/${kind.rewards}`;
+  if (kind.kind === "setSplits") return `Splits ${kind.purchasable}/${kind.dao}/${kind.stake}/${kind.rewards}`;
+  if (kind.kind === "operate") return `Operate ${kind.pulp.toString()} PULP`;
+  if (kind.kind === "setOpsCap") return `Operate cap ${kind.amount.toString()} PULP`;
+  if (kind.kind === "migrate") return "Migrate the protocol script";
+  if (kind.kind === "issueStake") return `Issue ${kind.amount.toString()} PULP to seated pools`;
+  if (kind.kind === "redraw") return `Redraw seat ${kind.seat.toString()}`;
+  if (kind.kind === "copyright") return "Copyright claim";
+  if (kind.kind === "replenish") return `Replenish the reward pool with ${pulp(kind.amount)} PULP from the DAO reserve`;
+  return "Append an empty stake seat";
 }
 
-function present(state: State, tx: string, rosterOnChain: boolean): Press["protocol"] {
+function channelOf(kind: Kind): "funding" | "rules" | "copyright" | "discretionary" {
+  if (kind.kind === "pay") return "funding";
+  if (kind.kind === "copyright" || kind.kind === "replenish") return "copyright";
+  if (kind.kind === "operate" || kind.kind === "setOpsCap") return "discretionary";
+  return "rules";
+}
+
+function laneOf(kind: Kind): "datum" | "stake" | "" {
+  if (kind.kind === "setClaims" || kind.kind === "setSplits" || kind.kind === "migrate") return "datum";
+  if (kind.kind === "issueStake" || kind.kind === "redraw" || kind.kind === "append") return "stake";
+  return "";
+}
+
+const PULP_SCALE = 1_000_000n;
+
+/// The running devnet stores whole PULP. The pages divide by 1_000_000, so a
+/// legacy amount is lifted into base units for display only.
+function pulpUnits(value: bigint, legacy: boolean): string {
+  return (legacy ? value * PULP_SCALE : value).toString();
+}
+
+function present(state: State, tx: string, rosterOnChain: boolean, legacy: boolean, claimedCount: number): Press["protocol"] {
   const { params, buckets, ids } = state;
   return {
-    address: scriptAddress(LOCAL_SCRIPTS.protocol),
+    address: scriptAddress(activeScripts().protocol),
     tx,
     pulpPolicy: ids.pulpPolicy,
     keyPolicy: ids.keyPolicy,
-    freeClaimAmount: params.freeClaimAmount.toString(),
+    freeClaimAmount: pulpUnits(params.freeClaimAmount, legacy),
     pulpPerAda: params.pulpPerAda.toString(),
     claimsEnabled: params.claimsEnabled,
     royaltyMinBps: Number(params.royaltyMinBps),
@@ -109,72 +144,94 @@ function present(state: State, tx: string, rosterOnChain: boolean): Press["proto
     ).toString(),
     spentRewards: params.spentRewards.toString(),
     purchasablePkh: params.purchasablePkh,
-    claimedCount: buckets.claimed.length,
+    claimedCount,
     rosterOnChain,
-    pools: params.pools.map((seat) => ({ poolId: seat.poolId, weight: seat.weight.toString() })),
+    pools: params.seats.flatMap((seat) =>
+      seat.tag === "filled" ? [{ poolId: seat.poolId, weight: "1" }] : [],
+    ),
     buckets: {
-      platform: buckets.platform.toString(),
-      dao: buckets.dao.toString(),
-      freeClaim: buckets.freeClaim.toString(),
-      purchasable: buckets.purchasable.toString(),
-      stake: buckets.stake.toString(),
-      rewardReserve: buckets.rewardReserve.toString(),
-      poolPulp: buckets.poolPulp.toString(),
+      platform: pulpUnits(buckets.platform, legacy),
+      dao: pulpUnits(buckets.dao, legacy),
+      freeClaim: pulpUnits(buckets.freeClaim, legacy),
+      purchasable: pulpUnits(buckets.purchasable, legacy),
+      stake: pulpUnits(buckets.stake, legacy),
+      rewardReserve: pulpUnits(buckets.rewardReserve, legacy),
+      rewardOwed: pulpUnits(buckets.rewardOwed, legacy),
+      poolPulp: pulpUnits(buckets.poolPulp, legacy),
       poolLovelace: buckets.poolLovelace.toString(),
-      lpSupply: buckets.lpSupply.toString(),
+      lpSupply: pulpUnits(buckets.lpSupply, legacy),
       purchaseLovelace: buckets.purchaseLovelace.toString(),
       daoLovelace: buckets.daoLovelace.toString(),
-      votingEscrow: buckets.votingEscrow.toString(),
+      votingEscrow: pulpUnits(buckets.votingEscrow, legacy),
       seeded: buckets.seeded,
       quarter: buckets.quarter.toString(),
-      quarterSpent: buckets.quarterSpent.toString(),
-      quarterStartDao: buckets.quarterStartDao.toString(),
+      quarterSpent: pulpUnits(buckets.quarterSpent, legacy),
+      quarterStartDao: pulpUnits(buckets.quarterStartDao, legacy),
     },
   };
 }
 
 export async function loadChain(): Promise<{ press: Press; state: State | null }> {
   const indexer = indexerUrl();
+  const scripts = activeScripts();
   const press: Press = { ...EMPTY, indexer, games: [], listings: [], proposals: [], positions: [], vouchers: [] };
   let state: State | null = null;
   try {
-    const block = (await yano(indexer, "blocks/latest")) as {
-      slot?: number;
-      height?: number;
-      epoch?: number;
-    };
+    const block = await chainTip();
     press.online = true;
-    press.slot = Number.isFinite(Number(block.slot)) ? Number(block.slot) : null;
-    press.height = Number.isFinite(Number(block.height)) ? Number(block.height) : null;
-    press.epoch = Number.isFinite(Number(block.epoch)) ? Number(block.epoch) : null;
+    press.slot = block.slot;
+    press.height = block.height;
+    press.epoch = block.epoch;
   } catch {
     press.online = false;
-    press.note = "The local indexer is not answering. Start Yano, then refresh.";
+    press.note = "The chain provider is not answering. Set BLOCKFROST_PROJECT_ID or KOIOS_TOKEN, then refresh.";
     return { press, state: null };
   }
 
+  let decoded: unknown = null;
   try {
-    const found = await utxos(indexer, LOCAL_SCRIPTS.protocol);
-    const carrying = found.find((item) => item.inline_datum);
-    const decoded = carrying ? datum(carrying) : null;
-    if (carrying && decoded) {
-      state = decodeState(decoded);
-      press.protocol = present(state, carrying.tx_hash ?? "", rosterIsOnDatum(decoded));
+    const found = await utxos(scripts.protocol);
+    const decodedRows: Array<{ item: (typeof found)[number]; value: unknown; state: State }> = [];
+    for (const item of found) {
+      const value = datum(item);
+      if (!value) continue;
+      try {
+        decodedRows.push({ item, value, state: decodeState(value) });
+      } catch {
+        // The same script address can hold an output that is not this press.
+      }
+    }
+    const wanted =
+      (cardanoNetwork() === "preprod"
+        ? decodedRows.find((row) => row.state.ids.pulpPolicy === PREPROD_POLICIES.pulp)
+        : decodedRows[0]) ?? decodedRows[0];
+    if (wanted) {
+      decoded = wanted.value;
+      state = wanted.state;
+      const claimed = claimedListOnDatum(decoded);
+      press.protocol = present(
+        state,
+        wanted.item.tx_hash ?? "",
+        rosterIsOnDatum(decoded),
+        claimed.legacy,
+        claimed.count,
+      );
     } else {
-      press.note = "Yano is up. No PULP press output was found at the last local script address.";
+      press.note = "The provider is up. No PULP press output was found at the script address for this network.";
     }
   } catch (error) {
     press.note = error instanceof Error ? error.message : "The press output could not be read.";
   }
 
-  const take = async <T>(hash: string, read: (value: unknown) => T): Promise<Array<{ tx: string; value: T }>> => {
+  const take = async <T>(hash: string, read: (value: unknown) => T): Promise<Array<{ tx: string; slot: number | null; outputIndex: number | null; value: T }>> => {
     try {
-      const rows = await utxos(indexer, hash);
+      const rows = await utxos(hash);
       return rows.flatMap((row) => {
         const value = datum(row);
         if (!value) return [];
         try {
-          return [{ tx: row.tx_hash ?? "", value: read(value) }];
+          const place = placed(row);
+          return [{ tx: row.tx_hash ?? "", slot: place.slot, outputIndex: place.outputIndex, value: read(value) }];
         } catch {
           return [];
         }
@@ -185,14 +242,15 @@ export async function loadChain(): Promise<{ press: Press; state: State | null }
   };
 
   const [games, listings, proposals, positions, vouchers] = await Promise.all([
-    take(LOCAL_SCRIPTS.game, decodeGame),
-    take(LOCAL_SCRIPTS.market, decodeListing),
-    take(LOCAL_SCRIPTS.proposal, decodeProposal),
-    take(LOCAL_SCRIPTS.position, decodePosition),
-    take(LOCAL_SCRIPTS.voucher, decodeVoucher),
+    take(scripts.game, decodeGame),
+    take(scripts.market, decodeListing),
+    take(scripts.proposal, decodeProposal),
+    take(scripts.position, decodePosition),
+    take(scripts.voucher, decodeVoucher),
   ]);
 
-  press.games = games.map(({ tx, value }) => ({
+  const legacy = decoded ? claimedListOnDatum(decoded).legacy : false;
+  press.games = games.map(({ tx, slot, outputIndex, value }) => ({
     tx,
     title: hexText(value.meta) || "Untitled edition",
     hash: value.contentHash,
@@ -201,13 +259,16 @@ export async function loadChain(): Promise<{ press: Press; state: State | null }
     royaltyBps: Number(value.royaltyBps),
     allowAda: value.allowAda,
     allowPulp: value.allowPulp,
-    mintPrice: value.mintPrice.toString(),
+    mintPrice: pulpUnits(value.mintPrice, legacy),
     owner: value.owner,
+    slot,
+    outputIndex,
+    delisted: Boolean(value.delisted),
   }));
   press.listings = listings.map(({ tx, value }) => ({
     tx,
     edition: value.edition.toString(),
-    price: value.price.toString(),
+    price: value.currency === "pulp" ? pulpUnits(value.price, legacy) : value.price.toString(),
     currency: value.currency,
     seller: value.seller,
     gameHash: value.gameHash,
@@ -216,15 +277,20 @@ export async function loadChain(): Promise<{ press: Press; state: State | null }
     tx,
     id: value.id.toString(),
     label: kindLabel(value.kind),
-    yes: value.yes.toString(),
-    no: value.no.toString(),
+    yes: value.kind.kind === "copyright" ? value.yes.toString() : pulpUnits(value.yes, legacy),
+    no: value.kind.kind === "copyright" ? value.no.toString() : pulpUnits(value.no, legacy),
     executed: value.executed,
     voters: value.voters.length,
+    channel: channelOf(value.kind),
+    lane: laneOf(value.kind),
+    end: value.end.toString(),
+    gameHash: value.kind.kind === "copyright" ? value.kind.gameHash : "",
+    replenish: value.kind.kind === "replenish",
   }));
   press.positions = positions.map(({ tx, value }) => ({
     tx,
     owner: value.owner,
-    shares: value.shares.toString(),
+    shares: pulpUnits(value.shares, legacy),
     debt: value.debt.toString(),
   }));
   press.vouchers = vouchers.map(({ tx, value }) => ({

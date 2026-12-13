@@ -5,8 +5,8 @@ import { useMemo, useState } from "react";
 
 import { packageArt } from "@/lib/daegon-package";
 import { artFor } from "@/lib/storefront";
-import { pulp, short } from "@/lib/format";
-import { matchesTitle } from "@/lib/search";
+import { count, pulp, short } from "@/lib/format";
+import { byMint, byOrigin, matchesTitle } from "@/lib/search";
 import type { Press } from "@/lib/types";
 
 import { FundsLine } from "./wallet";
@@ -25,12 +25,13 @@ export function MarketBrowser({ games, listings, initialQuery = "" }: { games: P
   const titles = useMemo(() => new Map(games.map((game) => [game.hash, game.title])), [games]);
   const shown = games.filter((game) => {
     if (needle && !matchesTitle(game.title, game.hash, needle)) return false;
-    if (priceCap !== null && BigInt(game.mintPrice) > priceCap) return false;
+    if (priceCap !== null && BigInt(game.mintPrice) / 1_000_000n > priceCap) return false;
     if (leftFloor !== null && BigInt(game.maxCopies) - BigInt(game.minted) < leftFloor) return false;
     if (editionNo !== null && BigInt(game.minted) < editionNo) return false;
     return true;
   });
-  const open = listings.filter((listing) => {
+  const ordered = byOrigin(shown);
+  const open = byMint(listings.filter((listing) => {
     if (editionNo !== null && BigInt(listing.edition) !== editionNo) return false;
     if (pay !== "all" && listing.currency !== pay) return false;
     if (needle) {
@@ -38,7 +39,7 @@ export function MarketBrowser({ games, listings, initialQuery = "" }: { games: P
       if (!matchesTitle(title, listing.gameHash, needle)) return false;
     }
     return true;
-  });
+  }), byOrigin(games));
 
   return (
     <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
@@ -68,7 +69,7 @@ export function MarketBrowser({ games, listings, initialQuery = "" }: { games: P
           Edition number minted
           <input className="mt-1 w-full rounded-md border border-line bg-panel-2 px-3 py-2 text-sm text-white" inputMode="numeric" value={edition} onChange={(event) => setEdition(event.target.value)} />
         </label>
-        <p className="text-xs leading-relaxed text-muted">Genre is not a field on the game record, so the market is not filtered by it.</p>
+        <p className="text-xs leading-relaxed text-muted">Genre is not a field on the game record, so the market is not filtered by it. An earlier game record stays above a later print, and its editions stay above that print's editions.</p>
       </aside>
 
       <div className="space-y-8">
@@ -76,7 +77,7 @@ export function MarketBrowser({ games, listings, initialQuery = "" }: { games: P
           <p className="rounded-xl border border-white/10 bg-panel px-4 py-10 text-center text-sm text-muted">No edition matches these filters.</p>
         ) : (
           <ul className="grid grid-cols-2 gap-3 xl:grid-cols-3">
-            {shown.map((game) => {
+            {ordered.map((game) => {
               const art = artFor(game.title, packageArt(game.hash));
               const left = BigInt(game.maxCopies) - BigInt(game.minted);
               return (
@@ -96,11 +97,11 @@ export function MarketBrowser({ games, listings, initialQuery = "" }: { games: P
                       <div className="flex items-end justify-between gap-2 text-xs">
                         <span className="text-muted">Supply</span>
                         <span className="text-body">
-                          {pulp(game.minted)} / {pulp(game.maxCopies)}
+                          {count(game.minted)} / {count(game.maxCopies)}
                         </span>
                       </div>
                       <p className="text-[11px] text-muted">
-                        {pulp(left)} left · {game.royaltyBps / 100}% royalty · {short(game.hash, 6)}
+                        {count(left)} left · {game.royaltyBps / 100}% royalty · {short(game.hash, 6)}
                       </p>
                     </div>
                   </Link>
@@ -124,7 +125,7 @@ export function MarketBrowser({ games, listings, initialQuery = "" }: { games: P
                   <Link href={`/market/${listing.gameHash}`} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 px-4 py-3 text-sm hover:bg-white/5">
                     <span className="truncate text-white">{titles.get(listing.gameHash) ?? short(listing.gameHash, 8)}</span>
                     <span className="text-muted">#{listing.edition}</span>
-                    <span className="font-medium text-white">{listing.currency === "ada" ? `${Number(listing.price) / 1_000_000} ADA` : `${listing.price} PULP`}</span>
+                    <span className="font-medium text-white">{listing.currency === "ada" ? `${Number(listing.price) / 1_000_000} ADA` : `${pulp(listing.price)} PULP`}</span>
                   </Link>
                 </li>
               ))}

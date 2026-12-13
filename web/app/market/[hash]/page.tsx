@@ -40,6 +40,7 @@ export default async function GamePage({ params }: { params: Promise<{ hash: str
       creator={viewer !== "" && viewer === game.owner}
       held={held}
       signedIn={Boolean(session)}
+      canComment={Boolean(session && session.provider !== "guest")}
       viewer={viewer}
       pin={
         pin?.pin
@@ -52,6 +53,9 @@ export default async function GamePage({ params }: { params: Promise<{ hash: str
             }
           : null
       }
+      claims={press.proposals
+        .filter((item) => item.channel === "copyright" && item.gameHash.toLowerCase() === hash.toLowerCase() && !item.executed)
+        .map((item) => ({ id: item.id, end: item.end }))}
     />
   );
 }

@@ -24,6 +24,9 @@ import {
   applySpent,
   applySwapAda,
   applySwapPulp,
+  FREE0,
+  PULP_SCALE,
+  REWARD0,
   SEED_CAP,
 } from "./accounting.js";
 import { hasBundledBlueprint } from "./contract.js";
@@ -80,7 +83,7 @@ function loadSaved(): Saved {
       wallets[role] = { words };
     }
     const saved: Saved = {
-      note: "Yaci devnet keys for BizzarePulp. Not for a public network. payee receives purchasable-pool ADA after the 78_540_000 ADA liquidity seed.",
+      note: "Yaci devnet keys for BizarrePulp. Not for a public network. payee receives purchasable-pool ADA after the 100_000 ADA liquidity seed.",
       wallets,
     };
     writeFileSync(WALLET_FILE, JSON.stringify(saved, null, 2));
@@ -273,7 +276,7 @@ function loadSaved(): Saved {
     );
     const opened = await protocol.readState();
     expect(opened.state.buckets.platform).toBe(177_870_000_000n);
-    expect(opened.state.buckets.freeClaim).toBe(59_400_000_000n);
+    expect(opened.state.buckets.freeClaim).toBe(FREE0);
     expect(opened.state.params.claimsEnabled).toBe(true);
     expect(opened.state.buckets.purchasable).toBe(33_000_000_000n);
     expect(opened.utxo.input.txHash).toBe(birthTx);
@@ -301,7 +304,7 @@ function loadSaved(): Saved {
     expect(year.state.buckets).toEqual(applyAnnual(yearBefore.buckets, yearBefore.params, window.now));
 
     const claimBefore = year.state;
-    expect(claimBefore.buckets.freeClaim).toBe(59_400_000_000n);
+    expect(claimBefore.buckets.freeClaim).toBe(FREE0);
     await send(await protocol.freeClaim(party("alice")), [admin, wallet("alice")]);
     const claimed = await protocol.readState();
     expect(claimed.state.buckets).toEqual(
@@ -318,14 +321,14 @@ function loadSaved(): Saved {
       return { tx, expected };
     };
 
-    await buy(100n, "alice");
-    await buy(9_999_900n, "alice");
-    const paid = await buy(100n, "alice");
+    await buy(100n * PULP_SCALE, "alice");
+    await buy(9_999_900n * PULP_SCALE, "alice");
+    const paid = await buy(100n * PULP_SCALE, "alice");
     expect(paid.expected.toPayee).toBe(1_000_000n);
     expect(await lovelaceTo(paid.tx, party("payee").address)).toBe(1_000_000n);
     expect((await protocol.readState()).state.buckets.purchaseLovelace).toBe(SEED_CAP);
 
-    await buy(180n, "admin");
+    await buy(180n * PULP_SCALE, "admin");
 
     const seedBefore = (await protocol.readState()).state;
     await send(await protocol.seedPool(), [admin]);
@@ -346,7 +349,7 @@ function loadSaved(): Saved {
       allowAda: true,
       allowPulp: true,
       royaltyPkh: party("royalty").pkh,
-      mintPrice: 60n,
+      mintPrice: 60n * PULP_SCALE,
     };
     const publishTx = await send(await protocol.publish(game), [admin]);
     let gameUtxo = await datumUtxo(publishTx, protocol.bound.gameAddress);
@@ -362,8 +365,8 @@ function loadSaved(): Saved {
 
     await mint();
     const minted = applySpent(seeded.state.buckets, seeded.state.params, game.mintPrice);
-    expect(minted.rewardReserve).toBe(0n);
-    expect(minted.dao).toBe(seeded.state.buckets.dao + 20n);
+    expect(minted.rewardReserve).toBe(REWARD0 + 10n * PULP_SCALE);
+    expect(minted.dao).toBe(seeded.state.buckets.dao + 10n * PULP_SCALE);
 
     await mint();
     await expect(protocol.mintEdition(gameUtxo, party("developer"))).rejects.toThrow();
@@ -375,9 +378,9 @@ function loadSaved(): Saved {
     await mint();
 
     const poolBefore = (await protocol.readState()).state;
-    const added = applyAdd(poolBefore.buckets, 1_000_000n, 100n);
+    const added = applyAdd(poolBefore.buckets, 1_000_000n, 100n * PULP_SCALE);
     const addTx = await send(
-      await protocol.addLiquidity(1_000_000n, 100n, party("alice"), wallet("alice")),
+      await protocol.addLiquidity(1_000_000n, 100n * PULP_SCALE, party("alice"), wallet("alice")),
       [wallet("alice")],
     );
     expect((await protocol.readState()).state.buckets).toEqual(added.buckets);
@@ -442,12 +445,12 @@ function loadSaved(): Saved {
     expect(await lovelaceTo(secondaryTx, party("platform").address)).toBe(1_000_000n);
 
     await send(await protocol.fundDao(2_000_000n), [admin]);
-    const proposalKind = { kind: "pay" as const, recipient: party("dao").pkh, pulp: 1000n, lovelace: 2_000_000n };
+    const proposalKind = { kind: "pay" as const, recipient: party("dao").pkh, pulp: 1000n * PULP_SCALE, lovelace: 2_000_000n };
     const openedProposal = await protocol.openProposal(proposalKind);
     const openTx = await send(openedProposal.built, [admin]);
     let proposalUtxo = await datumUtxo(openTx, protocol.bound.proposalAddress);
     const voteTx = await send(
-      await protocol.castVote(proposalUtxo, party("alice"), 100n, true, await holding("alice", 100n), proposalKind),
+      await protocol.castVote(proposalUtxo, party("alice"), 100n * PULP_SCALE, true, await holding("alice", 100n * PULP_SCALE), proposalKind),
       [admin, wallet("alice")],
     );
     proposalUtxo = await datumUtxo(voteTx, protocol.bound.proposalAddress);
@@ -455,7 +458,7 @@ function loadSaved(): Saved {
 
     use({ ...window, fromSlot: window.fromSlot + 5, now: BigInt(timeAt(network, window.fromSlot + 5)) });
     const beforePayout = (await protocol.readState()).state;
-    const payoutTx = await send(await protocol.execute(proposalUtxo, proposalKind, 100n, 0n), [admin]);
+    const payoutTx = await send(await protocol.execute(proposalUtxo, proposalKind, 100n * PULP_SCALE, 0n), [admin]);
     expect((await protocol.readState()).state.buckets).toEqual(
       applyExecute(beforePayout, proposalKind, true).buckets,
     );
@@ -471,38 +474,38 @@ function loadSaved(): Saved {
     // that still ends before the voucher expires (20s after its lower bound).
     const stakeNow = await slotWindow(provider, network, 5, 90);
     use(stakeNow);
-    const issueTx = await send(await protocol.issueStake(party("stake"), 1_000n), [admin]);
+    const issueTx = await send(await protocol.issueStake(party("stake"), 1_000n * PULP_SCALE), [admin]);
     const voucher = await datumUtxo(issueTx, protocol.bound.voucherAddress);
     await send(await protocol.takeStake(voucher, party("stake")), [admin, wallet("stake")]);
 
     const reclaimWindow = await slotWindow(provider, network, 20, 200);
     const expire = reclaimWindow.now + 20_000n;
     use(reclaimWindow);
-    const expiringTx = await send(await protocol.issueStake(party("stake"), 1_000n), [admin]);
+    const expiringTx = await send(await protocol.issueStake(party("stake"), 1_000n * PULP_SCALE), [admin]);
     const expiring = await datumUtxo(expiringTx, protocol.bound.voucherAddress);
     await waitUntil(provider, Number(expire) + 2_000);
     const later = await slotWindow(provider, network, 2, 600);
     use(later);
     const daoBefore = (await protocol.readState()).state.buckets.dao;
     await send(await protocol.reclaimStake(expiring), [admin]);
-    expect((await protocol.readState()).state.buckets.dao).toBe(daoBefore + 1_000n);
+    expect((await protocol.readState()).state.buckets.dao).toBe(daoBefore + 1_000n * PULP_SCALE);
 
     const disable = {
       kind: "setClaims" as const,
       enabled: false,
       sunset: 4_000_000_000_000n,
-      amount: 300n,
+      amount: 300n * PULP_SCALE,
     };
     const disableOpen = await protocol.openProposal(disable);
     const disableTx = await send(disableOpen.built, [admin]);
     proposalUtxo = await datumUtxo(disableTx, protocol.bound.proposalAddress);
     const disableVote = await send(
-      await protocol.castVote(proposalUtxo, party("alice"), 100n, true, await holding("alice", 100n), disable),
+      await protocol.castVote(proposalUtxo, party("alice"), 100n * PULP_SCALE, true, await holding("alice", 100n * PULP_SCALE), disable),
       [admin, wallet("alice")],
     );
     proposalUtxo = await datumUtxo(disableVote, protocol.bound.proposalAddress);
     use({ ...window, fromSlot: window.fromSlot + 5, now: BigInt(timeAt(network, window.fromSlot + 5)) });
-    await send(await protocol.execute(proposalUtxo, disable, 100n, 0n), [admin]);
+    await send(await protocol.execute(proposalUtxo, disable, 100n * PULP_SCALE, 0n), [admin]);
     expect((await protocol.readState()).state.params.claimsEnabled).toBe(false);
     await expect(protocol.freeClaim(party("stake"))).rejects.toThrow();
 
@@ -511,6 +514,6 @@ function loadSaved(): Saved {
     await waitUntil(provider, pause.applyAfter);
     await send(await settings.apply(), [admin]);
     expect((await settings.read()).paused).toBe(true);
-    await expect(protocol.buy(100n, party("alice"))).rejects.toThrow();
+    await expect(protocol.buy(100n * PULP_SCALE, party("alice"))).rejects.toThrow();
   }, 1_200_000);
 });

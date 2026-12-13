@@ -4,6 +4,7 @@ import { keyName } from "bizarrepulp-off-chain/desk";
 import { packageArt } from "./daegon-package";
 import { packageByHash } from "./packages";
 import { artFor } from "./storefront";
+import { addressUtxos } from "./provider";
 import { indexerUrl, loadChain } from "./state";
 
 export type CollectedItem = {
@@ -48,12 +49,12 @@ type Utxo = { tx_hash?: string; amount?: Asset[] };
 export async function loadProfile(address: string): Promise<ProfileHoldings> {
   const { press } = await loadChain();
   const indexer = indexerUrl();
-  const response = await fetch(`${indexer}addresses/${address}/utxos`, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new Error(`The wallet balance returned ${response.status}.`);
-  const body = (await response.json()) as Utxo[];
+  let body: Utxo[];
+  try {
+    body = await addressUtxos(address);
+  } catch {
+    throw new Error("The wallet balance could not be read.");
+  }
   const totals = new Map<string, bigint>();
   for (const utxo of Array.isArray(body) ? body : []) {
     for (const asset of utxo.amount ?? []) {

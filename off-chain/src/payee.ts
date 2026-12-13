@@ -1,5 +1,5 @@
 /**
- * Mainnet wallet that receives purchasable-pool ADA after the 78,540,000 ADA seed.
+ * Mainnet wallet that receives purchasable-pool ADA after the 100,000 ADA seed.
  * The contract stores the payment key only. The local devnet pays a generated
  * testnet key: this address is mainnet, and the suite does not hold its key.
  */

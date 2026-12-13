@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { matchesTitle } from "@/lib/search";
+import { byOrigin, matchesTitle } from "@/lib/search";
 
-type GameHit = { title: string; hash: string };
+type GameHit = { title: string; hash: string; tx?: string; slot?: number | null; outputIndex?: number | null };
 
 export function GameSearch() {
   const router = useRouter();
@@ -15,7 +15,7 @@ export function GameSearch() {
   const [games, setGames] = useState<GameHit[] | null>(null);
   const [open, setOpen] = useState(false);
   const typed = query.trim();
-  const matches = typed && games ? games.filter((game) => matchesTitle(game.title, game.hash, typed)).slice(0, 8) : [];
+  const matches = typed && games ? byOrigin(games.filter((game) => matchesTitle(game.title, game.hash, typed))).slice(0, 8) : [];
 
   useEffect(() => {
     function close(event: MouseEvent) {
@@ -30,7 +30,7 @@ export function GameSearch() {
     try {
       const response = await fetch("/api/state", { cache: "no-store" });
       const body = (await response.json()) as { games?: GameHit[] };
-      setGames((body.games ?? []).map((game) => ({ title: game.title, hash: game.hash })));
+      setGames((body.games ?? []).map((game) => ({ title: game.title, hash: game.hash, tx: game.tx, slot: game.slot, outputIndex: game.outputIndex })));
     } catch {
       setGames([]);
     }

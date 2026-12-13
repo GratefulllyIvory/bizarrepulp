@@ -43,6 +43,11 @@ build: build-on-chain build-off-chain
 test: build-on-chain test-on-chain test-off-chain test-integration
     @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  All tests passed  {{NORMAL}}'
 
+# The desk, against preprod. Copy web/.env.example to web/.env.local and
+# put a Blockfrost or Koios key there. A blank key uses public Koios preprod.
+frontend:
+    npm --prefix web run dev:preprod
+
 clean:
     just -f on-chain/Justfile clean
     just -f off-chain/Justfile clean

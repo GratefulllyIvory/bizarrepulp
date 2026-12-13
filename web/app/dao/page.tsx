@@ -1,16 +1,26 @@
-import { DaoDesk } from "@/components/dao-desk";
+import { DaoChannels } from "@/components/dao-channels";
+import { readSession } from "@/lib/account-server";
+import { listClaimPackets, listRuleDrafts } from "@/lib/claim-desk";
+import { councilSignerEmails, recordCouncilNotices } from "@/lib/council-notices";
 import { pulp } from "@/lib/format";
 import { loadChain } from "@/lib/state";
 
-export default async function DaoPage() {
+export default async function DaoPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  const params = await searchParams;
   const { press } = await loadChain();
+  const notice = recordCouncilNotices(press.proposals);
+  const session = await readSession().catch(() => null);
+  const email = session?.email?.trim().toLowerCase() ?? "";
+  const canPropose = email.length > 0 && councilSignerEmails().includes(email);
+  const initialTab =
+    params.tab === "discretionary" || params.tab === "rules" || params.tab === "copyright" ? params.tab : "funding";
   const buckets = press.protocol?.buckets;
   return (
     <div className="space-y-6">
       <header>
         <h1 className="text-2xl font-semibold text-white">DAO</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted">
-          Voting locks PULP in a ballot until the proposal is finished. Only that escrowed PULP counts. Unclaimed stake, a year after it was issued, returns to the DAO.
+          Project funding opens first. Discretionary proposals, datum and stake changes, and copyright claims have their own tabs. A funding, discretionary, datum, or stake vote locks PULP until that proposal ends. The same amount comes back whether the vote won or lost. A passed discretionary proposal does not move the PULP until the council signs. A copyright claim is a jury. Unclaimed stake, a year after it was issued, returns to the DAO.
         </p>
       </header>
       {buckets ? (
@@ -27,29 +37,15 @@ export default async function DaoPage() {
           ))}
         </section>
       ) : null}
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold text-white">Proposals on the script</h2>
-        {press.proposals.length === 0 ? (
-          <p className="text-sm text-muted">No proposal outputs are live.</p>
-        ) : (
-          <ul className="grid gap-2">
-            {press.proposals.map((proposal) => (
-              <li key={proposal.tx} className="rounded-md bg-panel px-4 py-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p className="font-medium text-white">Proposal {proposal.id}</p>
-                  <p className="text-[11px] tracking-wide text-steam uppercase">
-                    {proposal.executed ? "executed" : "open"} · {proposal.voters} voters
-                  </p>
-                </div>
-                <p className="mt-1 text-sm text-body">{proposal.label}</p>
-                <p className="mt-1 font-mono text-xs text-muted">
-                  yes {pulp(proposal.yes)} · no {pulp(proposal.no)}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <DaoChannels
+        proposals={press.proposals}
+        notice={notice}
+        canPropose={canPropose}
+        initialTab={initialTab}
+        drafts={listRuleDrafts()}
+        packets={listClaimPackets()}
+        games={press.games.map((game) => ({ hash: game.hash, title: game.title }))}
+      />
       {press.vouchers.length > 0 ? (
         <section>
           <h2 className="text-lg font-semibold text-white">Stake vouchers</h2>
@@ -62,7 +58,6 @@ export default async function DaoPage() {
           </ul>
         </section>
       ) : null}
-      <DaoDesk />
     </div>
   );
 }

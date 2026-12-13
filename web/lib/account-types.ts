@@ -6,7 +6,14 @@ export type AccountSession = {
   provider: "cognito" | "desk" | "guest";
 };
 
+export type CouncilNoticeView = {
+  proposalId: string;
+  label: string;
+  at: string;
+};
+
 export type AccountView = {
   session: AccountSession | null;
   cognito: boolean;
+  notices: CouncilNoticeView[];
 };

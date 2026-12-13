@@ -1,10 +1,12 @@
 import { cognitoConfigured, readSession, signOut } from "@/lib/account-server";
+import { noticesFor } from "@/lib/council-notices";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   const session = await readSession();
-  return Response.json({ session, cognito: cognitoConfigured() });
+  const notices = session?.email ? noticesFor(session.email).map(({ proposalId, label, at }) => ({ proposalId, label, at })) : [];
+  return Response.json({ session, cognito: cognitoConfigured(), notices });
 }
 
 export async function DELETE() {

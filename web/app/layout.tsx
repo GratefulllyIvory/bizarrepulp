@@ -3,6 +3,7 @@ import { IBM_Plex_Mono, Inter } from "next/font/google";
 
 import { Shell } from "@/components/shell";
 import { cognitoConfigured, readSession } from "@/lib/account-server";
+import { noticesFor } from "@/lib/council-notices";
 import { readDeskBalance } from "@/lib/desk-balance";
 
 import "./globals.css";
@@ -11,7 +12,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const plex = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-plex" });
 
 export const metadata: Metadata = {
-  title: "Bizzare Pulp",
+  title: "Bizarre Pulp",
   description: "Game keys on Cardano. A local desk for the Yano devnet.",
 };
 
@@ -22,7 +23,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en" className={`${inter.variable} ${plex.variable}`}>
       <body className="font-sans antialiased">
-        <Shell initial={desk} account={{ session, cognito: cognitoConfigured() }}>
+        <Shell
+          initial={desk}
+          account={{
+            session,
+            cognito: cognitoConfigured(),
+            notices: session?.email ? noticesFor(session.email).map(({ proposalId, label, at }) => ({ proposalId, label, at })) : [],
+          }}
+        >
           {children}
         </Shell>
       </body>

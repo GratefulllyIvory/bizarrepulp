@@ -6,7 +6,7 @@ import { keyName, MAINNET_PAYEE_ADDRESS } from "bizarrepulp-off-chain/desk";
 import { useState } from "react";
 
 import { DAEGON_PACKAGE } from "@/lib/daegon-package";
-import { pulp as formatPulp } from "@/lib/format";
+import { ada, pulp as formatPulp } from "@/lib/format";
 import type { Press } from "@/lib/types";
 
 import { Pipeline } from "./pipeline";
@@ -48,7 +48,7 @@ export function FreePulp({ press }: { press: Press }) {
     <Card kicker="Profile · Free PULP" title="First claim, once">
       <p className="text-sm leading-relaxed text-body">
         {protocol
-          ? `This press offers ${Number(protocol.freeClaimAmount).toLocaleString("en-US")} PULP to a payment key that has not claimed. Claims are ${protocol.claimsEnabled ? "open" : "closed"}. ${protocol.claimedCount.toLocaleString("en-US")} keys have already claimed. Signing uses the wallet linked to this account.`
+          ? `This press offers ${formatPulp(protocol.freeClaimAmount)} PULP to a payment key that has not claimed. Claims are ${protocol.claimsEnabled ? "open" : "closed"}. ${protocol.claimedCount.toLocaleString("en-US")} keys have already claimed. Signing uses the wallet linked to this account.`
           : "Connect the devnet press to claim."}
       </p>
       <button type="button" className={btnPrimary()} disabled={busy} onClick={() => void claim()}>
@@ -94,7 +94,7 @@ export function DeskForms({ press }: { press: Press }) {
       <Card kicker="Floor" title="Buy PULP">
         <FundsLine />
         <p className="text-sm leading-relaxed text-body">
-          The floor is {protocol ? protocol.pulpPerAda : "100"} PULP for 1 ADA. The schedule pairs the first 78,540,000 ADA of purchases with 7,854,000,000 PULP set aside from stake and locks that pair in the pool. ADA after that is paid to the purchasable payee in the same transaction. This signs the purchase with the wallet linked to the signed-in account. This running press still seeds 100,000 ADA.
+          The floor is {protocol ? protocol.pulpPerAda : "100"} PULP for 1 ADA. The schedule pairs the first 100,000 ADA of purchases with 10,000,000 PULP set aside from stake and locks that pair in the pool. ADA after that is paid to the mainnet payee below, in the same transaction. This signs the purchase with the wallet linked to the signed-in account.
         </p>
         <p className="font-mono text-[11px] break-all text-muted">Mainnet payee {MAINNET_PAYEE_ADDRESS}</p>
         {protocol ? (
@@ -229,7 +229,7 @@ export function SwapDesk({ press }: { press: Press }) {
             <p>Floor {floor} PULP per ADA · spot {spot} PULP per ADA</p>
             <p>
               {pool?.seeded
-                ? `Reserves ${Number(pool.poolPulp).toLocaleString("en-US")} PULP and ${Number(pool.poolLovelace).toLocaleString("en-US")} lovelace · ${Number(pool.lpSupply).toLocaleString("en-US")} LP`
+                ? `Reserves ${formatPulp(pool.poolPulp)} PULP and ${ada(pool.poolLovelace)} ADA · ${formatPulp(pool.lpSupply)} LP`
                 : "The pool is not seeded yet. Purchases fill it before swaps open."}
             </p>
           </div>
@@ -238,7 +238,7 @@ export function SwapDesk({ press }: { press: Press }) {
       ) : (
         <div className="space-y-3 px-2 pb-3">
           <p className="px-2 text-sm leading-relaxed text-[#9b9b9b]">
-            Enter the ADA and the PULP to lock. That pair is your stake, and it has to match the pool. Rewards are paid each quarter from your percent of the redeemable stake. The pot is the rewards split of PULP spent on keys, {rewardSplit}. The rewards wallet holds {rewardWallet} PULP.
+            Enter the ADA and the PULP to lock. That pair is your stake, and it has to match the pool. Each quarter vests 6.60% of the unvested rewards wallet to redeemable LP, split by the tokens held. The locked base is not paid. Spent PULP replenishes that wallet at {rewardSplit}. The wallet holds {rewardWallet} PULP. A copyright juror who votes is paid 100 PULP from the unvested balance when it can cover every juror who voted on that claim. Platform juror pay pauses when that wallet is at or below 100,000,000 PULP and returns only after it is above 200,000,000 PULP. While it is paused, a juror is paid only the PULP the accuser locked.
           </p>
           <div className="flex gap-2 px-2">
             {(["add", "remove"] as const).map((choice) => (
@@ -291,7 +291,7 @@ export function SwapDesk({ press }: { press: Press }) {
             </div>
           )}
           <p className="px-2 text-xs text-[#9b9b9b]">
-            Shares recorded on the pool: {shares ? Number(shares).toLocaleString("en-US") : "0"}. The locked base stays in the pool. This quote does not move a position.
+            Shares recorded on the pool: {shares ? formatPulp(shares) : "0"}. The locked base stays in the pool. This quote does not move a position.
           </p>
           <button
             type="button"
@@ -344,7 +344,7 @@ export function PublishForm({ press }: { press: Press }) {
   const [allowPulp, setAllowPulp] = useState(false);
   const [address, setAddress] = useState("");
   const [result, setResult] = useState<Quote>(null);
-  const min = press.protocol ? press.protocol.royaltyMinBps / 100 : 5;
+  const min = press.protocol ? press.protocol.royaltyMinBps / 100 : 0;
   const max = press.protocol ? press.protocol.royaltyMaxBps / 100 : 49;
   const den = press.protocol?.spentDen ?? "6";
 
@@ -553,7 +553,7 @@ export function Holdings({ press }: { press: Press }) {
           <ul className="space-y-3">
             {press.positions.map((position) => (
               <li key={position.tx} className="border-t border-ink/10 pt-3 font-mono text-xs">
-                <p>{Number(position.shares).toLocaleString("en-US")} shares</p>
+                <p>{formatPulp(position.shares)} shares</p>
                 <p className="break-all text-muted">{position.owner}</p>
               </li>
             ))}

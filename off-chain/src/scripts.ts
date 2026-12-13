@@ -43,6 +43,32 @@ export type PulpScripts = {
   vote: string;
   voteHash: string;
   voteAddress: string;
+  voteMint: string;
+  votePolicy: string;
+  claim: string;
+  claimHash: string;
+  claimAddress: string;
+  claimMint: string;
+  claimPolicy: string;
+  board: string;
+  boardHash: string;
+  boardAddress: string;
+  poolLane: string;
+  poolStake: string;
+  openLane: string;
+  openStake: string;
+  governLane: string;
+  governStake: string;
+  executeLane: string;
+  executeStake: string;
+  payLane: string;
+  payStake: string;
+  cycleLane: string;
+  cycleStake: string;
+  juryLane: string;
+  juryStake: string;
+  seatLane: string;
+  seatStake: string;
 };
 
 const code = (blueprint: Blueprint, suffix: string) => findValidator(blueprint, suffix);
@@ -73,18 +99,44 @@ export function compileScripts(
   settings: SettingsScriptRef,
   seed: SeedRef,
   network: NetworkInput,
+  councilPkh: string,
 ): PulpScripts {
+  if (!/^[0-9a-fA-F]{56}$/.test(councilPkh)) {
+    throw new Error("compile: a 28-byte council payment key hash is required");
+  }
   const builder = new TxBuilder({ network });
   const settingsParams = [bytes(settings.policyId), bytes(settings.tokenName)];
-  const protocol = apply(code(blueprint, "protocol.spend"), settingsParams);
+  const council = bytes(councilPkh);
+  const protocol = apply(code(blueprint, "protocol.spend"), [...settingsParams, council]);
   const protocolHash = hashOf(protocol);
   const protocolBytes = bytes(protocolHash);
+
+  const lane = (suffix: string, withCouncil = false) =>
+    apply(code(blueprint, suffix), withCouncil ? [protocolBytes, ...settingsParams, council] : [protocolBytes, ...settingsParams]);
+  const poolLane = lane("pool_lane.withdraw");
+  const openLane = lane("open_lane.withdraw", true);
+  const governLane = lane("govern_lane.withdraw");
+  const executeLane = lane("execute_lane.withdraw", true);
+  const payLane = lane("pay_lane.withdraw");
+  const cycleLane = lane("cycle_lane.withdraw", true);
+  const juryLane = lane("jury_lane.withdraw");
+  const seatLane = lane("seat_lane.withdraw");
+  const poolStake = hashOf(poolLane);
+  const openStake = hashOf(openLane);
+  const governStake = hashOf(governLane);
+  const executeStake = hashOf(executeLane);
+  const payStake = hashOf(payLane);
+  const cycleStake = hashOf(cycleLane);
+  const juryStake = hashOf(juryLane);
+  const seatStake = hashOf(seatLane);
 
   const lp = apply(code(blueprint, "lp.mint"), [protocolBytes, ...settingsParams]);
   const lpPolicy = hashOf(lp);
 
   const withProtocol = (suffix: string) =>
     apply(code(blueprint, suffix), [protocolBytes, ...settingsParams]);
+  const withCouncil = (suffix: string) =>
+    apply(code(blueprint, suffix), [protocolBytes, ...settingsParams, council]);
 
   const position = apply(code(blueprint, "position.spend"), [
     protocolBytes,
@@ -93,11 +145,13 @@ export function compileScripts(
   ]);
   const proposal = withProtocol("proposal.spend");
   const gameNft = withProtocol("game_nft.mint");
-  const game = withProtocol("game.spend");
+  const game = withCouncil("game.spend");
   const key = withProtocol("key.mint");
-  const market = withProtocol("market.spend");
+  const market = withCouncil("market.spend");
   const voucher = withProtocol("voucher.spend");
   const vote = withProtocol("vote.spend");
+  const claim = withProtocol("claim.spend");
+  const board = withCouncil("board.spend");
 
   const positionHash = hashOf(position);
   const proposalHash = hashOf(proposal);
@@ -107,6 +161,20 @@ export function compileScripts(
   const marketHash = hashOf(market);
   const voucherHash = hashOf(voucher);
   const voteHash = hashOf(vote);
+  const claimHash = hashOf(claim);
+  const boardHash = hashOf(board);
+  const claimMint = apply(code(blueprint, "claim_mint.mint"), [
+    protocolBytes,
+    bytes(claimHash),
+    outputReference(seed.txHash, seed.outputIndex),
+  ]);
+  const voteMint = apply(code(blueprint, "vote_mint.mint"), [
+    protocolBytes,
+    bytes(voteHash),
+    ...settingsParams,
+  ]);
+  const claimPolicy = hashOf(claimMint);
+  const votePolicy = hashOf(voteMint);
 
   const bootstrap = apply(code(blueprint, "bootstrap.mint"), [
     outputReference(seed.txHash, seed.outputIndex),
@@ -120,6 +188,18 @@ export function compileScripts(
     bytes(lpPolicy),
     bytes(keyPolicy),
     bytes(gamePolicy),
+    bytes(claimHash),
+    bytes(claimPolicy),
+    bytes(boardHash),
+    bytes(votePolicy),
+    bytes(poolStake),
+    bytes(governStake),
+    bytes(juryStake),
+    bytes(seatStake),
+    bytes(executeStake),
+    bytes(cycleStake),
+    bytes(payStake),
+    bytes(openStake),
     ...settingsParams,
   ]);
 
@@ -153,5 +233,31 @@ export function compileScripts(
     vote,
     voteHash,
     voteAddress: addressOf(builder, vote),
+    voteMint,
+    votePolicy,
+    claim,
+    claimHash,
+    claimAddress: addressOf(builder, claim),
+    claimMint,
+    claimPolicy,
+    board,
+    boardHash,
+    boardAddress: addressOf(builder, board),
+    poolLane,
+    poolStake,
+    openLane,
+    openStake,
+    governLane,
+    governStake,
+    executeLane,
+    executeStake,
+    payLane,
+    payStake,
+    cycleLane,
+    cycleStake,
+    juryLane,
+    juryStake,
+    seatLane,
+    seatStake,
   };
 }

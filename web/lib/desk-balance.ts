@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 
 import { MeshWallet, YaciProvider } from "@meshsdk/core";
 
-import { indexerUrl, loadChain } from "@/lib/state";
+import { addressUtxos } from "@/lib/provider";
+import { loadChain } from "@/lib/state";
 
 const WALLET_FILE = "C:\\Users\\djbb1\\djbb\\bizarrepulp-wallets.json";
 const FRESH_MS = 10_000;
@@ -62,12 +63,12 @@ async function pulpPolicy(): Promise<string> {
 }
 
 async function fromIndexer(address: string): Promise<DeskBalance | null> {
-  const response = await fetch(`${indexerUrl()}addresses/${encodeURIComponent(address)}/utxos`, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) return null;
-  const body = (await response.json()) as IndexedUtxo[];
+  let body: IndexedUtxo[];
+  try {
+    body = await addressUtxos(address);
+  } catch {
+    return null;
+  }
   const totals = new Map<string, bigint>();
   for (const utxo of Array.isArray(body) ? body : []) {
     for (const asset of utxo.amount ?? []) {

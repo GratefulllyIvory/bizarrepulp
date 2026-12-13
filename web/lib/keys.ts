@@ -1,7 +1,8 @@
 import { resolvePaymentKeyHash } from "@meshsdk/core";
 import { keyName } from "bizarrepulp-off-chain/desk";
 
-import { indexerUrl, loadChain } from "./state";
+import { addressUtxos } from "./provider";
+import { loadChain } from "./state";
 
 type Asset = { unit?: string; quantity?: string };
 type Utxo = { amount?: Asset[] };
@@ -11,14 +12,14 @@ export async function editionsHeld(address: string, hash: string): Promise<numbe
   const game = press.games.find((item) => item.hash === hash);
   const policy = press.protocol?.keyPolicy ?? "";
   if (!game || !policy) return [];
-  const response = await fetch(`${indexerUrl()}addresses/${address}/utxos`, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) return [];
-  const body = (await response.json()) as Utxo[];
+  let body: Utxo[];
+  try {
+    body = await addressUtxos(address);
+  } catch {
+    return [];
+  }
   const units = new Set<string>();
-  for (const utxo of Array.isArray(body) ? body : []) {
+  for (const utxo of body) {
     for (const asset of utxo.amount ?? []) {
       if (asset.unit && asset.quantity && BigInt(asset.quantity) > 0n) units.add(asset.unit);
     }

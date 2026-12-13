@@ -32,6 +32,7 @@ export type Press = {
       purchasable: string;
       stake: string;
       rewardReserve: string;
+      rewardOwed: string;
       poolPulp: string;
       poolLovelace: string;
       lpSupply: string;
@@ -55,6 +56,9 @@ export type Press = {
     allowPulp: boolean;
     mintPrice: string;
     owner: string;
+    slot: number | null;
+    outputIndex: number | null;
+    delisted: boolean;
   }>;
   listings: Array<{
     tx: string;
@@ -72,6 +76,11 @@ export type Press = {
     no: string;
     executed: boolean;
     voters: number;
+    channel: "funding" | "rules" | "copyright" | "discretionary";
+    lane: "datum" | "stake" | "";
+    end: string;
+    gameHash: string;
+    replenish: boolean;
   }>;
   positions: Array<{
     tx: string;

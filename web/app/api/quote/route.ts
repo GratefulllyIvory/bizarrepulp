@@ -8,7 +8,6 @@ import {
   applySwapPulp,
   pulpForShares,
   seatsOk,
-  SEED_CAP,
   sharesFor,
 } from "bizarrepulp-off-chain/desk";
 
@@ -17,6 +16,11 @@ import { loadChain } from "@/lib/state";
 import type { Quote } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+
+/** 100,000 ADA. Purchase ADA after this is paid to the mainnet payee. */
+const SEED_CAP = 100_000_000_000n;
+/** 10,000,000 PULP locked at genesis as the non-redeemable base. */
+const LOCKED_BASE = 10_000_000n * 1_000_000n;
 
 function quote(body: Quote, status = 200) {
   return Response.json(body, { status });
@@ -84,14 +88,22 @@ function buy(
   }
   const pulpAmount = BigInt(amount);
   const result = applyBuy(state.buckets, state.params, pulpAmount);
+  const paid = result.toSeed + result.toPayee;
+  const room = state.buckets.seeded
+    ? 0n
+    : SEED_CAP > state.buckets.purchaseLovelace
+      ? SEED_CAP - state.buckets.purchaseLovelace
+      : 0n;
+  const toSeed = paid < room ? paid : room;
+  const toPayee = paid - toSeed;
   const lines = [
-    `${pulp(pulpAmount)} PULP costs ${ada(result.toSeed + result.toPayee)} ADA at ${pulpPerAda} PULP per ADA.`,
-    result.toSeed > 0n
-      ? `${ada(result.toSeed)} ADA stays in the purchase pool toward the ${ada(SEED_CAP)} ADA seed.`
+    `${pulp(pulpAmount)} PULP costs ${ada(paid)} ADA at ${pulpPerAda} PULP per ADA.`,
+    toSeed > 0n
+      ? `${ada(toSeed)} ADA stays in the purchase pool toward the ${ada(SEED_CAP)} ADA seed.`
       : "The seed cap is already filled. None of this ADA is paired into the pool.",
   ];
-  if (result.toPayee > 0n) {
-    lines.push(`${ada(result.toPayee)} ADA is paid to the purchasable payee in the same transaction.`);
+  if (toPayee > 0n) {
+    lines.push(`${ada(toPayee)} ADA is paid to the mainnet payee in the same transaction.`);
   }
   lines.push(`${pulp(result.buckets.purchasable)} PULP would remain in the purchasable bucket.`);
   return { ok: true, title: "This purchase fits the floor.", lines };
@@ -225,7 +237,7 @@ function liquidity(
       };
     }
     const result = applyAdd(state.buckets, lovelace, pulpIn);
-    const nextLock = 7_854_000_000n;
+    const nextLock = LOCKED_BASE;
     const deskLock = 10_000_000n;
     const locked = result.buckets.lpSupply > nextLock ? nextLock : deskLock;
     const redeemable = result.buckets.lpSupply > locked ? result.buckets.lpSupply - locked : result.buckets.lpSupply;
@@ -238,7 +250,7 @@ function liquidity(
       lines: [
         `${ada(lovelace)} ADA and ${pulp(pulpIn)} PULP would lock as ${pulp(result.shares)} shares.`,
         `That is ${(Number(bps) / 100).toFixed(2)}% of the redeemable stake.`,
-        `Quarterly rewards pay that percent from the rewards split, ${rewards.toString()} of ${den.toString()} of PULP spent.`,
+        `Each quarter vests 6.60% of the unvested rewards wallet, and this stake would take that percent of it. Spent PULP replenishes the wallet at ${rewards.toString()} of ${den.toString()}.`,
         `The rewards wallet holds ${pulp(result.buckets.rewardReserve)} PULP.`,
         "This quote does not submit the lock.",
       ],
@@ -342,6 +354,7 @@ function publish(press: Awaited<ReturnType<typeof loadChain>>["press"], body: Re
     lines: [
       `${title} can be registered under that package hash.`,
       `${copies} copies, ${price} PULP each, ${percent}% royalty.`,
+      "The package also needs an origin packet bound to this publisher. A copy of a game body that is already on the press is refused.",
       "Signing the mint needs a wallet on this devnet. This check does not submit a transaction.",
     ],
   };

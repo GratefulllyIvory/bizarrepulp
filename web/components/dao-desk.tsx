@@ -45,7 +45,7 @@ function percent(bps: number): string {
   return (bps / 100).toFixed(2);
 }
 
-export function DaoDesk() {
+export function DaoDesk({ part = "all" }: { part?: "all" | "open" | "propose" }) {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState("");
   const [why, setWhy] = useState("");
@@ -102,6 +102,8 @@ export function DaoDesk() {
   }
 
   const adopted = data?.adopted;
+  const showForms = part === "all" || part === "propose";
+  const showVotes = part === "all" || part === "open";
   return (
     <div className="space-y-6">
       <section className="rounded-md bg-panel px-4 py-4">
@@ -125,7 +127,7 @@ export function DaoDesk() {
         ) : null}
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-2">
+      {showForms ? <section className="grid gap-4 lg:grid-cols-2">
         <form
           className="space-y-3 rounded-md bg-panel p-4"
           onSubmit={(event) => {
@@ -162,9 +164,10 @@ export function DaoDesk() {
           </div>
           <button type="submit" disabled={busy} className="rounded-md bg-white/10 px-4 py-2 text-sm font-semibold text-white">Propose an allocation</button>
         </form>
-      </section>
+      </section> : null}
       {error ? <p className="text-sm text-pink">{error}</p> : null}
 
+      {showVotes ? <>
       <section className="space-y-2">
         <h3 className="text-lg font-semibold text-white">Allocation votes</h3>
         {(data?.allocations ?? []).map((item) => (
@@ -195,6 +198,7 @@ export function DaoDesk() {
           </article>
         ))}
       </section>
+      </> : null}
     </div>
   );
 }

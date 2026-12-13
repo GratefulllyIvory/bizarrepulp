@@ -1,23 +1,18 @@
-import { indexerUrl } from "@/lib/state";
+import { chainTip, providerLabel } from "@/lib/provider";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const indexer = indexerUrl();
+  const indexer = providerLabel();
   try {
-    const response = await fetch(`${indexer}blocks/latest`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(4000),
-    });
-    if (!response.ok) throw new Error(String(response.status));
-    const block = (await response.json()) as { slot?: number; height?: number; epoch?: number; hash?: string };
+    const block = await chainTip();
     return Response.json({
       online: true,
       indexer,
-      slot: block.slot ?? null,
-      height: block.height ?? null,
-      epoch: block.epoch ?? null,
-      hash: block.hash ?? null,
+      slot: block.slot,
+      height: block.height,
+      epoch: block.epoch,
+      hash: null,
     });
   } catch {
     return Response.json({ online: false, indexer, slot: null, height: null, epoch: null, hash: null });

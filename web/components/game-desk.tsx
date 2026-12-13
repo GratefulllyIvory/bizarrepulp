@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import type { Press } from "@/lib/types";
-import { pulp, short } from "@/lib/format";
+import { count, pulp, short } from "@/lib/format";
 import type { StorePage } from "@/lib/storefront";
 
 import { btnPrimary, Result } from "./ui";
@@ -39,8 +39,10 @@ export function GameDesk({
   creator,
   held,
   signedIn,
+  canComment,
   viewer,
   pin,
+  claims = [],
 }: {
   game: Press["games"][number];
   listings: Press["listings"];
@@ -50,8 +52,10 @@ export function GameDesk({
   creator: boolean;
   held: number[];
   signedIn: boolean;
+  canComment: boolean;
   viewer: string;
   pin: Pin;
+  claims?: Array<{ id: string; end: string }>;
 }) {
   const router = useRouter();
   const wallet = useWallet();
@@ -78,7 +82,13 @@ export function GameDesk({
   const pct = total === 0 ? 0 : Math.round((board.up / total) * 100);
   const tone = board.label.includes("Negative") ? "text-pink" : board.label === "Mixed" || board.label === "No user reviews" ? "text-muted" : "text-steam";
 
-  function money(listing: { price: string; currency: string }) {
+  function clock(ms: string): string {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return "at the recorded end";
+  return new Date(n).toISOString().replace(".000Z", " UTC").replace("T", " ");
+}
+
+function money(listing: { price: string; currency: string }) {
     return listing.currency === "ada" ? `${(Number(listing.price) / 1_000_000).toLocaleString("en-US")} ADA` : `${pulp(listing.price)} PULP`;
   }
 
@@ -150,6 +160,26 @@ export function GameDesk({
           </div>
         </div>
       </section>
+
+      {claims.length > 0 && !game.delisted ? (
+        <div className="rounded-md border border-pink/40 bg-pink/10 px-4 py-3 text-sm leading-6 text-body">
+          <p>A copyright jury is open on this game. This is not a legal proceeding. It only facilitates removal of copyrighted material from the platform. Mint and sale stay open unless a majority of the jurors who vote choose to delist it.</p>
+          <ul className="mt-2 space-y-1">
+            {claims.map((claim) => (
+              <li key={claim.id}>
+                Proposal {claim.id} would take effect {clock(claim.end)}.{" "}
+                <a className="text-steam" href={`/dao?tab=copyright#claim-${claim.id}`}>Read the claim</a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {game.delisted ? (
+        <p className="rounded-md border border-pink/40 bg-pink/10 px-4 py-3 text-sm leading-6 text-body">
+          This record is delisted. That delist is not a legal proceeding. It only removes the record from new mints and sales on the platform. Keys already held stay in their wallets.
+          {claims.length > 0 ? ` Another claim is still open and would finish ${claims.map((claim) => clock(claim.end)).join(", ")}.` : ""}
+        </p>
+      ) : null}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-4">
@@ -242,10 +272,14 @@ export function GameDesk({
         </div>
 
         <aside className="buy-box space-y-3 p-4 lg:sticky lg:top-24">
+          {game.delisted ? (
+            <p className="text-sm text-body">Sales on this record are closed. A key you already hold is still yours.</p>
+          ) : (
+          <>
           <p className="text-xs tracking-wide text-muted uppercase">Buy a key</p>
           <p className="text-3xl font-semibold text-white">{offer ? money(offer) : `${pulp(game.mintPrice)} PULP`}</p>
           <p className="text-sm text-body">{offer ? `Edition ${offer.edition} is the next copy you can buy. Every other copy is in the list below.` : "No other wallet is listing a copy right now."}</p>
-          <p className="text-sm text-muted">{pulp(game.minted)} of {pulp(game.maxCopies)} minted · {pulp(left)} still allowed · royalty {game.royaltyBps / 100}%</p>
+          <p className="text-sm text-muted">{count(game.minted)} of {count(game.maxCopies)} minted · {count(left)} still allowed · royalty {game.royaltyBps / 100}%</p>
           {held.length > 0 ? <p className="text-sm text-steam">You hold edition {held.join(", ")}. Another copy can still be bought.</p> : null}
           {offer && signedIn ? (
             <button
@@ -290,6 +324,8 @@ export function GameDesk({
               ))}
             </ul>
           ) : null}
+          </>
+          )}
         </aside>
       </div>
 
@@ -321,6 +357,8 @@ export function GameDesk({
                     >
                       Cancel listing
                     </button>
+                  ) : game.delisted ? (
+                    <span className="text-xs text-muted">Sales are closed</span>
                   ) : signedIn ? (
                     <button
                       type="button"
@@ -370,7 +408,7 @@ export function GameDesk({
               <p className="mt-1 text-sm leading-relaxed text-body">{item.body}</p>
             </article>
           ))}
-          {signedIn ? (
+          {canComment ? (
             <form
               className="flex gap-2"
               onSubmit={(event) => {
@@ -383,7 +421,7 @@ export function GameDesk({
               <button type="submit" className={btnPrimary()}>Post</button>
             </form>
           ) : (
-            <p className="text-sm text-muted">Sign in to comment.</p>
+            <p className="text-sm text-muted">{signedIn ? "Create an account to comment." : "Sign in to comment."}</p>
           )}
         </div>
       </section>

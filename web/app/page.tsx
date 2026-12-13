@@ -2,19 +2,20 @@ import Link from "next/link";
 
 import { ratingIndex } from "@/lib/community";
 import { DAEGON_PACKAGE, packageArt } from "@/lib/daegon-package";
-import { ada, pulp, short } from "@/lib/format";
+import { ada, count, pulp, short } from "@/lib/format";
 import { packageByHash } from "@/lib/packages";
 import { salesThisMonth } from "@/lib/sales";
 import { loadChain } from "@/lib/state";
 import { artFor, storefrontFor } from "@/lib/storefront";
 
 const OPENING = [
-  ["Platform", 177_870_000_000],
-  ["DAO", 3_630_000_000],
-  ["Free claim", 59_400_000_000],
-  ["Purchasable", 33_000_000_000],
-  ["Stake", 48_246_000_000],
-  ["Locked pool", 7_854_000_000],
+  ["Platform", 177_870_000_000n * 1_000_000n],
+  ["DAO", 3_630_000_000n * 1_000_000n],
+  ["Free claim", 49_500_000_000n * 1_000_000n],
+  ["Purchasable", 33_000_000_000n * 1_000_000n],
+  ["Stake", 49_490_000_000n * 1_000_000n],
+  ["Reward pool", 16_500_000_000n * 1_000_000n],
+  ["Locked pool", 10_000_000n * 1_000_000n],
 ] as const;
 
 const TONES = ["#66c0f4", "#1a9fff", "#4c6b22", "#beee11", "#67c1f5", "#2a475e", "#8f98a0", "#c6d4df"];
@@ -30,10 +31,10 @@ export default async function HomePage() {
         ["Purchasable", live.purchasable],
         ["Stake", live.stake],
         ["Pool", live.poolPulp],
-        ["Rewards", live.rewardReserve],
+        ["Rewards", (BigInt(live.rewardReserve) + BigInt(live.rewardOwed)).toString()],
         ["Escrow", live.votingEscrow],
       ]
-    : OPENING.map(([label, amount]) => [label, String(amount)] as const);
+    : OPENING.map(([label, amount]) => [label, amount.toString()] as const);
   const total = parts.reduce((sum, [, amount]) => sum + BigInt(amount), 0n);
   const hash = DAEGON_PACKAGE.packageHash;
   const registered = press.games.some((game) => game.hash === DAEGON_PACKAGE.contentHash);
@@ -81,7 +82,7 @@ export default async function HomePage() {
         {[
           ["330,000,000,000", "PULP, fixed supply"],
           ["100 : 1", "PULP per ADA at the floor"],
-          ["5–49%", "royalty, set at mint"],
+          ["0–49%", "perpetual royalty, set at mint by and to the publisher. The publish form opens at 5%."],
         ].map(([value, label]) => (
           <div key={label} className="stat-tile">
             <p className="text-2xl font-semibold text-white">{value}</p>
@@ -115,7 +116,7 @@ export default async function HomePage() {
                     <div className="min-w-0">
                       <p className="truncate font-medium text-white">{game.title}</p>
                       <p className="text-xs text-muted">
-                        {sales[game.hash] ?? 0} sold this month · {pulp(game.minted)} / {pulp(game.maxCopies)} minted
+                        {sales[game.hash] ?? 0} sold this month · {count(game.minted)} / {count(game.maxCopies)} minted
                       </p>
                     </div>
                     <span className="price-chip shrink-0">{pulp(game.mintPrice)} PULP</span>

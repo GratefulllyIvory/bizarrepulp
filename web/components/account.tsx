@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 
-import type { AccountSession, AccountView } from "@/lib/account-types";
+import type { AccountSession, AccountView, CouncilNoticeView } from "@/lib/account-types";
 import { WALLETS } from "@/lib/local-devnet";
 import { pulpAmount, votingPower } from "@/lib/voting";
 
@@ -45,14 +45,14 @@ async function postAccount(path: string, body?: unknown): Promise<Record<string,
 export function AccountProvider({ children, initial }: { children: React.ReactNode; initial?: AccountView }) {
   const router = useRouter();
   const wallet = useWallet();
-  const [view, setView] = useState<AccountView>(initial ?? { session: null, cognito: false });
+  const [view, setView] = useState<AccountView>(initial ?? { session: null, cognito: false, notices: [] });
   const [ready, setReady] = useState(Boolean(initial));
   const [error, setError] = useState<string | null>(null);
 
   async function refresh() {
     const response = await fetch("/api/account", { cache: "no-store" });
     const body = (await response.json()) as AccountView;
-    setView({ session: body.session ?? null, cognito: Boolean(body.cognito) });
+    setView({ session: body.session ?? null, cognito: Boolean(body.cognito), notices: body.notices ?? [] });
     setReady(true);
     router.refresh();
   }
@@ -74,7 +74,7 @@ export function AccountProvider({ children, initial }: { children: React.ReactNo
         const response = await fetch("/api/account", { cache: "no-store" });
         const body = (await response.json()) as AccountView;
         if (gone) return;
-        setView({ session: body.session ?? null, cognito: Boolean(body.cognito) });
+        setView({ session: body.session ?? null, cognito: Boolean(body.cognito), notices: body.notices ?? [] });
         router.refresh();
       } catch {
         // The menu still offers the link button.
@@ -171,7 +171,16 @@ function short(address: string): string {
 export function AccountButton() {
   const account = useAccount();
   const wallet = useWallet();
+  const menuRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    function closeOnOutside(event: PointerEvent) {
+      if (!menuRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", closeOnOutside);
+    return () => document.removeEventListener("pointerdown", closeOnOutside);
+  }, [open]);
   const [mode, setMode] = useState<"signin" | "create">("create");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -217,7 +226,7 @@ export function AccountButton() {
   const label = session ? `${who} · ${wallet.connected ? `${pulp} PULP` : "connect wallet"}` : wallet.connected ? `${ada} ADA · ${pulp} PULP` : "Connect";
 
   return (
-    <div className="relative shrink-0">
+    <div className="relative shrink-0" ref={menuRef}>
       <button
         type="button"
         onClick={() => {
@@ -243,6 +252,7 @@ export function AccountButton() {
               linked={Boolean(linked)}
               guest={Boolean(guest)}
               cognito={account.cognito}
+              notices={account.notices}
               onLink={() => {
                 if (!wallet.connected) return;
                 void account.link(wallet.connected.address);
@@ -329,6 +339,7 @@ function SignedIn({
   linked,
   guest,
   cognito,
+  notices,
   onLink,
   onSignOut,
 }: {
@@ -338,6 +349,7 @@ function SignedIn({
   linked: boolean;
   guest: boolean;
   cognito: boolean;
+  notices: CouncilNoticeView[];
   onLink: () => void;
   onSignOut: () => void;
 }) {
@@ -354,6 +366,16 @@ function SignedIn({
         </div>
       </div>
       <p className="text-[11px] tracking-wide text-muted uppercase">{guest ? "Wallet only" : cognito ? "Cognito account" : "Desk account"}</p>
+      {notices.length > 0 ? (
+        <div className="space-y-1 rounded-xl border border-steam/40 bg-steam/10 px-3 py-2">
+          <p className="text-xs font-semibold text-white">Council signature needed</p>
+          {notices.map((notice) => (
+            <Link key={notice.proposalId} href="/dao?tab=discretionary" className="block text-xs text-steam">
+              Proposal {notice.proposalId}: {notice.label}
+            </Link>
+          ))}
+        </div>
+      ) : null}
       <p className="text-sm font-semibold text-white">{ada} ADA · {pulp} PULP</p>
       <p className="text-xs text-steam">Voting power {votingPower(pulpAmount(pulp)).toFixed(2)} · cap 5 at 1,000,000 PULP</p>
       {session.address ? <p className="font-mono text-[11px] text-steam">{short(session.address)}</p> : null}

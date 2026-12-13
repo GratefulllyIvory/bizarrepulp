@@ -11,6 +11,7 @@ import { applyCborEncoding, deserializeAddress, deserializeDatum, MeshWallet, re
 import { scriptHashToBech32 } from "@meshsdk/core-cst";
 
 import { decodeGame, decodeListing, keyName, type GameData } from "./data.js";
+import { ensureOrigin, ORIGIN_FILE, payloadIdentity, relistRefusal, type OriginFile } from "./origin.js";
 import { prepareYaciProvider, resolveNetwork, type GiftCardEnv } from "./node.js";
 import { PulpProtocol, type Party } from "./protocol.js";
 import type { PulpScripts } from "./scripts.js";
@@ -246,6 +247,22 @@ async function deskSession() {
     vote: "",
     voteHash: LIVE.vote,
     voteAddress: addressOf(LIVE.vote),
+    poolLane: "",
+    poolStake: "",
+    openLane: "",
+    openStake: "",
+    governLane: "",
+    governStake: "",
+    executeLane: "",
+    executeStake: "",
+    payLane: "",
+    payStake: "",
+    cycleLane: "",
+    cycleStake: "",
+    juryLane: "",
+    juryStake: "",
+    seatLane: "",
+    seatStake: "",
   } satisfies PulpScripts;
   protocol.useLive(scripts);
   const record = loadRecord();
@@ -288,6 +305,29 @@ async function holds(provider: YaciProvider, address: string, unit: string): Pro
   return utxos.find((utxo) => utxo.output.amount.some((asset) => asset.unit === unit && BigInt(asset.quantity) > 0n));
 }
 
+async function resolveExport(
+  provider: YaciProvider,
+  gameAddress: string,
+  directory: string,
+  names: string[],
+  pinHash: string | undefined,
+): Promise<{ hash: string; utxo?: UTxO }> {
+  const hashes: string[] = [];
+  if (names.every((name) => existsSync(`${directory}\\${name}`))) {
+    try {
+      hashes.push(payloadIdentity(readExport(directory, names)));
+    } catch {
+      // The export has no game body yet.
+    }
+  }
+  if (pinHash && !hashes.includes(pinHash)) hashes.push(pinHash);
+  for (const hash of hashes) {
+    const utxo = await findGame(provider, gameAddress, hash);
+    if (utxo) return { hash, utxo };
+  }
+  return { hash: hashes[0] ?? "" };
+}
+
 async function findGame(provider: YaciProvider, address: string, hash: string): Promise<UTxO | undefined> {
   const utxos = await provider.fetchAddressUTxOs(address);
   for (const utxo of utxos) {
@@ -301,8 +341,21 @@ async function findGame(provider: YaciProvider, address: string, hash: string): 
   return undefined;
 }
 
+function exportNames(directory: string, names: string[]): string[] {
+  const all = [...names];
+  if (existsSync(`${directory}\\${ORIGIN_FILE}`) && !all.includes(ORIGIN_FILE)) all.push(ORIGIN_FILE);
+  return all;
+}
+
+function readExport(directory: string, names: string[]): OriginFile[] {
+  return exportNames(directory, names).map((name) => {
+    const bytes = readFileSync(`${directory}\\${name}`);
+    return { sha256: createHash("sha256").update(bytes).digest("hex"), bytes };
+  });
+}
+
 function packageBlob(): Buffer {
-  const files = ["DaegonsLastCall.exe", "DaegonsLastCall.pck"].map((name) => {
+  const files = exportNames(exportDir, ["DaegonsLastCall.exe", "DaegonsLastCall.pck"]).map((name) => {
     const bytes = readFileSync(`${exportDir}\\${name}`);
     const header = Buffer.from(`${name}\n${bytes.length}\n`, "utf8");
     return Buffer.concat([header, bytes]);
@@ -422,7 +475,7 @@ async function buyPulp(): Promise<Result> {
     lines: [
       `Transaction ${built.txHash}`,
       `Balance before this purchase ${have} PULP`,
-      `Floor is ${state.params.pulpPerAda.toString()} PULP per ADA.`,
+      `Floor is ${(state.params.pulpPerAda / 1_000_000n).toString()} PULP per ADA.`,
     ],
   };
 }
@@ -431,19 +484,51 @@ async function registered(provider: YaciProvider, txHash: string): Promise<boole
   return (await included(provider, txHash)).length > 0;
 }
 
+async function guardOrigin(
+  directory: string,
+  names: string[],
+  publisher: string,
+  provider: YaciProvider,
+  gameAddress: string,
+): Promise<Result & { already?: boolean; payloadHash?: string }> {
+  const missing = names.filter((name) => !existsSync(`${directory}\\${name}`));
+  if (missing.length > 0) {
+    return { ok: false, title: "The export files are not on disk.", lines: missing };
+  }
+  const stamped = ensureOrigin(readExport(directory, names), publisher);
+  if (!stamped.ok) return stamped;
+  const existing = await findGame(provider, gameAddress, stamped.payloadHash);
+  if (existing) {
+    let owner = "";
+    try {
+      owner = existing.output.plutusData ? decodeGame(deserializeDatum(existing.output.plutusData)).owner : "";
+    } catch {
+      owner = "";
+    }
+    if (owner !== publisher) return relistRefusal(stamped.payloadHash);
+    return {
+      ok: true,
+      already: true,
+      payloadHash: stamped.payloadHash,
+      title: "This package is already a game on the press.",
+      lines: [`Output ${existing.input.txHash}`, `Payload ${stamped.payloadHash}`],
+    };
+  }
+  if (stamped.created) writeFileSync(`${directory}\\${ORIGIN_FILE}`, stamped.packet);
+  return { ok: true, title: "", lines: [], payloadHash: stamped.payloadHash };
+}
+
 async function register(): Promise<Result> {
   const record = loadRecord();
   if (!record.scan?.clean) return { ok: false, title: "A clean scan is required before registration.", lines: [] };
   if (!record.pin) return { ok: false, title: "Pin the package before registration.", lines: [] };
   if (!record.refs?.gameNft) return { ok: false, title: "Attach the reference scripts first.", lines: [] };
   const { protocol, provider, seller, scripts } = await deskSession();
-  const existing = await findGame(provider, scripts.gameAddress, record.pin.sha256);
-  if (existing) {
-    return { ok: true, title: "This package is already a game on the press.", lines: [`Output ${existing.input.txHash}`, `Hash ${record.pin.sha256}`] };
-  }
+  const guard = await guardOrigin(exportDir, ["DaegonsLastCall.exe", "DaegonsLastCall.pck"], seller.party.pkh, provider, scripts.gameAddress);
+  if (!guard.ok || guard.already) return guard;
   const game: GameData = {
     owner: seller.party.pkh,
-    contentHash: record.pin.sha256,
+    contentHash: guard.payloadHash ?? "",
     meta: stringToHex("Daegon's Last Call"),
     maxCopies: 100n,
     minted: 0n,
@@ -460,7 +545,7 @@ async function register(): Promise<Result> {
   return {
     ok,
     title: ok ? "Registered the game NFT." : "The game NFT was submitted and is not indexed yet.",
-    lines: [`Transaction ${built.txHash}`, `Package ${record.pin.sha256}`, `CID ${record.pin.cid}`, "The key policy names later editions of this hash."],
+    lines: [`Transaction ${built.txHash}`, `Payload ${guard.payloadHash}`, `CID ${record.pin.cid}`, "The key policy names later editions of this game body.", "Pin again so the download includes bizarrepulp.origin."],
   };
 }
 
@@ -471,15 +556,16 @@ async function mint(): Promise<Result> {
     return { ok: false, title: "Attach the reference scripts first.", lines: [] };
   }
   const { protocol, provider, desk, seller, scripts } = await deskSession();
-  const name = keyName(record.pin.sha256, 1n);
+  const resolved = await resolveExport(provider, scripts.gameAddress, exportDir, ["DaegonsLastCall.exe", "DaegonsLastCall.pck"], record.pin.sha256);
+  const name = keyName(resolved.hash, 1n);
   const unit = scripts.keyPolicy + name;
   const already =
     (await holds(provider, seller.party.address, unit)) ||
     (await holds(provider, scripts.marketAddress, unit)) ||
     (await holds(provider, desk.party.address, unit));
   if (already) return { ok: true, title: "Edition 1 is already minted.", lines: [`Key ${name}`] };
-  const gameUtxo = await findGame(provider, scripts.gameAddress, record.pin.sha256);
-  if (!gameUtxo) return { ok: false, title: "The game NFT is not on the press yet.", lines: [`Looking for ${record.pin.sha256}`] };
+  const gameUtxo = resolved.utxo;
+  if (!gameUtxo) return { ok: false, title: "The game NFT is not on the press yet.", lines: [`Looking for ${resolved.hash}`] };
   const built = await protocol.mintEdition(gameUtxo, seller.party);
   await built.sign();
   await built.submit();
@@ -495,7 +581,8 @@ async function list(): Promise<Result> {
   const record = loadRecord();
   if (!record.pin) return { ok: false, title: "There is no pinned package to list.", lines: [] };
   const { protocol, provider, seller, scripts } = await deskSession();
-  const name = keyName(record.pin.sha256, 1n);
+  const resolved = await resolveExport(provider, scripts.gameAddress, exportDir, ["DaegonsLastCall.exe", "DaegonsLastCall.pck"], record.pin.sha256);
+  const name = keyName(resolved.hash, 1n);
   const unit = scripts.keyPolicy + name;
   if (await holds(provider, scripts.marketAddress, unit)) {
     return { ok: true, title: "Edition 1 is already listed for 60 PULP.", lines: [`Key ${name}`] };
@@ -504,7 +591,7 @@ async function list(): Promise<Result> {
   if (!keyUtxo) return { ok: false, title: "Edition 1 is not in the seller wallet yet.", lines: [`Key ${name}`] };
   const built = await protocol.list(
     keyUtxo,
-    { seller: seller.party.pkh, gameHash: record.pin.sha256, edition: 1n, price: 60n, currency: "pulp" },
+    { seller: seller.party.pkh, gameHash: resolved.hash, edition: 1n, price: 60n, currency: "pulp" },
     seller.wallet,
   );
   await built.sign();
@@ -538,13 +625,14 @@ async function buy(): Promise<Result> {
   if (!record.pin) return { ok: false, title: "There is no pinned package to buy.", lines: [] };
   if (!record.refs?.market) return { ok: false, title: "Attach the reference scripts first.", lines: [] };
   const { protocol, provider, desk, seller, scripts, state } = await deskSession();
-  const name = keyName(record.pin.sha256, 1n);
+  const resolved = await resolveExport(provider, scripts.gameAddress, exportDir, ["DaegonsLastCall.exe", "DaegonsLastCall.pck"], record.pin.sha256);
+  const name = keyName(resolved.hash, 1n);
   const unit = scripts.keyPolicy + name;
   if (await holds(provider, desk.party.address, unit)) {
     return { ok: true, title: "The local wallet already holds edition 1.", lines: [`Key ${name}`] };
   }
   let listingUtxo = await holds(provider, scripts.marketAddress, unit);
-  const gameUtxo = await findGame(provider, scripts.gameAddress, record.pin.sha256);
+  const gameUtxo = resolved.utxo;
   if (!listingUtxo || !gameUtxo) return { ok: false, title: "Edition 1 is not listed.", lines: [`Key ${name}`] };
   const game = decodeGame(deserializeDatum(gameUtxo.output.plutusData!));
   const listing = decodeListing(deserializeDatum(listingUtxo.output.plutusData!));
@@ -568,7 +656,7 @@ async function buy(): Promise<Result> {
     if (!held) return { ok: false, title: "The counter wallet does not hold edition 1.", lines: [`Transaction ${moved.txHash}`] };
     const listed = await protocol.list(
       held,
-      { seller: counter.party.pkh, gameHash: record.pin.sha256, edition: 1n, price: 60n, currency: "pulp" },
+      { seller: counter.party.pkh, gameHash: resolved.hash, edition: 1n, price: 60n, currency: "pulp" },
       counter.wallet,
     );
     await listed.sign();
@@ -746,7 +834,7 @@ async function voteaPin(): Promise<Result> {
       lines: [`CID ${packaged.pin.cid}`, `SHA-256 ${packaged.pin.sha256}`, "A new unpublished project is pinned from its zip after a clean scan of the files inside."],
     };
   }
-  const names = packaged.archive ? [packaged.archive] : VOTEA.files;
+  const names = packaged.archive ? [packaged.archive] : exportNames(VOTEA.directory, VOTEA.files);
   const blob = blobOf(VOTEA.directory, names);
   const digest = createHash("sha256").update(blob).digest();
   const sha256 = digest.toString("hex");
@@ -769,8 +857,8 @@ async function voteaGame() {
   const session = await deskSession();
   assertActor(session.desk.party.address);
   await rememberKnown(session.protocol, session.provider);
-  const gameUtxo = await findGame(session.provider, session.scripts.gameAddress, packaged.pin.sha256);
-  return { ...session, packaged, gameUtxo };
+  const resolved = await resolveExport(session.provider, session.scripts.gameAddress, VOTEA.directory, VOTEA.files, packaged.pin.sha256);
+  return { ...session, packaged, gameUtxo: resolved.utxo, bodyHash: resolved.hash };
 }
 
 async function voteaRegister(): Promise<Result> {
@@ -781,17 +869,15 @@ async function voteaRegister(): Promise<Result> {
   if (!record.refs?.gameNft) return { ok: false, title: "Attach the reference scripts first.", lines: [] };
   const session = await deskSession();
   assertActor(session.desk.party.address);
-  const existing = await findGame(session.provider, session.scripts.gameAddress, packaged.pin.sha256);
-  if (existing) {
-    return { ok: true, title: "This package is already a game on the press.", lines: [`Output ${existing.input.txHash}`, `Hash ${packaged.pin.sha256}`] };
-  }
+  const guard = await guardOrigin(VOTEA.directory, VOTEA.files, session.desk.party.pkh, session.provider, session.scripts.gameAddress);
+  if (!guard.ok || guard.already) return guard;
   const royalty = await openWallet("royalty", session.provider);
   if (royalty.party.pkh === session.desk.party.pkh || royalty.party.pkh === session.seller.party.pkh) {
     return { ok: false, title: "The royalty key collides with the maker or the seller.", lines: [] };
   }
   const game: GameData = {
     owner: session.desk.party.pkh,
-    contentHash: packaged.pin.sha256,
+    contentHash: guard.payloadHash ?? "",
     meta: stringToHex(VOTEA.title),
     maxCopies: 100n,
     minted: 0n,
@@ -808,7 +894,7 @@ async function voteaRegister(): Promise<Result> {
   return {
     ok,
     title: ok ? "Registered Vengeance of the Evermore Assassins to the signed-in wallet." : "The game NFT was submitted and is not indexed yet.",
-    lines: [`Transaction ${built.txHash}`, `Package ${packaged.pin.sha256}`, `Maker ${session.desk.party.pkh}`, "Edition keys name this hash."],
+    lines: [`Transaction ${built.txHash}`, `Payload ${guard.payloadHash}`, `Maker ${session.desk.party.pkh}`, "Edition keys name this game body. The origin packet is not part of the hash.", "Pin again so the download includes bizarrepulp.origin."],
   };
 }
 
@@ -828,7 +914,7 @@ async function mintTo(role: "seller" | "desk"): Promise<Result & { edition?: str
     ok,
     edition: edition.toString(),
     title: ok ? `Minted edition ${edition} to the ${role} wallet.` : "The mint was submitted and is not indexed yet.",
-    lines: [`Transaction ${built.txHash}`, `Key ${keyName(found.packaged.pin.sha256, edition)}`],
+    lines: [`Transaction ${built.txHash}`, `Key ${keyName(found.bodyHash, edition)}`],
   };
 }
 
@@ -836,7 +922,7 @@ async function listFrom(role: "seller" | "desk", edition: bigint, price: bigint,
   const found = await voteaGame();
   if (!found?.packaged.pin) return { ok: false, title: "There is no pinned package to list.", lines: [] };
   const holder = role === "desk" ? found.desk : found.seller;
-  const name = keyName(found.packaged.pin.sha256, edition);
+  const name = keyName(found.bodyHash, edition);
   const unit = found.scripts.keyPolicy + name;
   if (await holds(found.provider, found.scripts.marketAddress, unit)) {
     return { ok: true, title: `Edition ${edition} is already listed.`, lines: [`Key ${name}`] };
@@ -845,7 +931,7 @@ async function listFrom(role: "seller" | "desk", edition: bigint, price: bigint,
   if (!keyUtxo) return { ok: false, title: `Edition ${edition} is not in the ${role} wallet.`, lines: [`Key ${name}`] };
   const built = await found.protocol.list(
     keyUtxo,
-    { seller: holder.party.pkh, gameHash: found.packaged.pin.sha256, edition, price, currency },
+    { seller: holder.party.pkh, gameHash: found.bodyHash, edition, price, currency },
     holder.wallet,
   );
   await built.sign();

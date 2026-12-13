@@ -1,5 +1,28 @@
+const PULP_SCALE = 1_000_000n;
+
+/** `value` is base units. 1 PULP = 1,000,000 base units. */
 export function pulp(value: string | bigint): string {
+  const amount = BigInt(value);
+  const sign = amount < 0n ? "-" : "";
+  const abs = amount < 0n ? -amount : amount;
+  const whole = abs / PULP_SCALE;
+  const frac = (abs % PULP_SCALE).toString().padStart(6, "0").replace(/0+$/, "");
+  const body = frac ? `${whole.toLocaleString("en-US")}.${frac}` : whole.toLocaleString("en-US");
+  return `${sign}${body}`;
+}
+
+/** A copy count or other whole number. Not a PULP amount. */
+export function count(value: string | bigint): string {
   return BigInt(value).toLocaleString("en-US");
+}
+
+export function pulpBase(text: string): bigint {
+  const trimmed = text.trim();
+  if (!/^\d+(\.\d{1,6})?$/.test(trimmed)) throw new Error("Enter PULP with at most 6 decimal places.");
+  const [whole, frac = ""] = trimmed.split(".");
+  const base = BigInt(whole) * PULP_SCALE + BigInt(frac.padEnd(6, "0"));
+  if (base <= 0n) throw new Error("Enter PULP with at most 6 decimal places.");
+  return base;
 }
 
 export function ada(lovelace: string | bigint): string {
