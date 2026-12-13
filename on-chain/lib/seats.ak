@@ -104,6 +104,67 @@ pub fn apply_redraw(seats: List<Slot>, index: Int) -> List<Slot> {
   replace_slot(seats, index, Drawing)
 }
 
+type SeatPick {
+  chosen: Int,
+  score: ByteArray,
+}
+
+/// The filled seat with the lowest `pool_score`. The same order as the fill lottery.
+fn drawn_filled(seats: List<Slot>, seed: ByteArray, index: Int, champ: Option<SeatPick>) -> Option<Int> {
+  when seats is {
+    [] ->
+      when champ is {
+        None -> None
+        Some(pick) -> Some(pick.chosen)
+      }
+    [head, ..tail] -> {
+      let next =
+        when head is {
+          Filled { pool_id, .. } -> {
+            let score = pool_score(seed, index, pool_id)
+            when champ is {
+              None -> Some(SeatPick { chosen: index, score })
+              Some(pick) ->
+                if bytearray.compare(score, pick.score) == Less {
+                  Some(SeatPick { chosen: index, score })
+                } else {
+                  champ
+                }
+            }
+          }
+          _ -> champ
+        }
+      drawn_filled(tail, seed, index + 1, next)
+    }
+  }
+}
+
+/// A redraw names no seat. The sealed seed picks one filled seat. That seat becomes a draw only when a revealed challenger, who is not already seated, beats the pool that holds it. Otherwise the roster stays.
+pub fn lottery_redraw(seats: List<Slot>, seed: ByteArray, revealed: List<Drawn>) -> List<Slot> {
+  if bytearray.length(seed) != 32 {
+    seats
+  } else {
+    when drawn_filled(seats, seed, 0, None) is {
+      None -> seats
+      Some(index) -> {
+        expect Filled { pool_id, .. } = slot_at(seats, index)
+        when best(seed, index, revealed, seated_ids(seats), None) is {
+          None -> seats
+          Some(challenger) -> {
+            let challenge = pool_score(seed, index, challenger)
+            let held = pool_score(seed, index, pool_id)
+            if bytearray.compare(challenge, held) == Less {
+              apply_redraw(seats, index)
+            } else {
+              seats
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 pub fn apply_append(seats: List<Slot>) -> List<Slot> {
   let index = lowest(seats, 0, fn(slot) {
     when slot is {
@@ -397,6 +458,52 @@ test fill_writes_the_winning_pool() {
   let next = apply_fill(seats, 0, win, seed, revealed)
   expect Filled { pool_id, pay_pkh: Some(got) } = slot_at(next, 0)
   pool_id == win && got == pay && pool_id != if win == id_a { id_b } else { id_a }
+}
+
+fn drawing_steps(before: List<Slot>, after: List<Slot>) -> Int {
+  when before is {
+    [] -> 0
+    [left, ..rest] ->
+      when after is {
+        [] -> 99
+        [right, ..more] -> {
+          let step =
+            when left is {
+              Filled { .. } ->
+                when right is {
+                  Drawing -> 1
+                  _ -> if left == right { 0 } else { 99 }
+                }
+              _ -> if left == right { 0 } else { 99 }
+            }
+          step + drawing_steps(rest, more)
+        }
+      }
+  }
+}
+
+test an_unsealed_lottery_does_not_redraw() {
+  lottery_redraw(opening_seats(), #"", []) == opening_seats()
+}
+
+test a_seated_pool_cannot_redraw_itself() {
+  let seats = opening_seats()
+  expect Filled { pool_id, .. } = slot_at(seats, 0)
+  let pay = #"33333333333333333333333333333333333333333333333333333333"
+  let revealed = [Drawn { pool_id, pay_pkh: pay }]
+  lottery_redraw(seats, lottery_seed([#"aa"]), revealed) == seats
+}
+
+test redraw_opens_at_most_one_seat_and_names_nobody() {
+  let seats = opening_seats()
+  let pay = #"33333333333333333333333333333333333333333333333333333333"
+  let revealed = [
+    Drawn { pool_id: #"11111111111111111111111111111111111111111111111111111111", pay_pkh: pay },
+    Drawn { pool_id: #"22222222222222222222222222222222222222222222222222222222", pay_pkh: pay },
+  ]
+  let next = lottery_redraw(seats, lottery_seed([#"aa", #"bb"]), revealed)
+  let steps = drawing_steps(seats, next)
+  steps == 0 || steps == 1
 }
 
 test commit_then_reveal_round_trips_the_bond_count() {

@@ -204,8 +204,8 @@ pub type Kind {
   /// Pay `amount / occupied` to each filled seat that has a pay key.
   /// Drawing seats keep their portion in the stake bucket. No recipient field.
   IssueStake { amount: Int }
-  /// Turn one filled seat back into a draw. The proposal names the index only.
-  Redraw { seat: Int }
+  /// Run the seat lottery. It picks one filled seat and opens it only when a revealed challenger beats that pool. The proposal names neither.
+  Redraw
   /// Turn the lowest empty seat into a draw. The denominator grows.
   Append
   /// One content hash. The opener locks the copyright bond. A jury, not a PULP vote, decides it.

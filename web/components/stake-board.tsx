@@ -93,7 +93,7 @@ function StakeProposals({
     ["lottery", "Request the open-slot lottery"],
     ["leave", "Remove my pool"],
     ["issueStake", "Pay seated pools"],
-    ["redraw", "Redraw one seat"],
+    ["redraw", "Redraw by lottery"],
   ] as const;
   const lotteryBlocked = open === 0;
   const leaveBlocked = filled.length === 0;
@@ -105,7 +105,9 @@ function StakeProposals({
   const blockedReason =
     kind === "lottery"
       ? "No open seat. The request stays closed until a seat is empty or a pool leaves one."
-      : "No filled seat to name.";
+      : kind === "redraw"
+        ? "No seated pool can be redrawn."
+        : "No filled seat to name.";
   return (
     <form
       className="w-full space-y-3 rounded-md bg-panel p-4"
@@ -142,7 +144,7 @@ function StakeProposals({
       {kind === "issueStake" ? (
         <>
           <p className="text-sm text-body">
-            A passed proposal pays this amount divided across the filled seats that already have a pay key. Empty seats are not in that count. Drawing seats keep their portion in the bucket.
+            This pays the stake bucket to seated operators. It is separate from LP rewards, which vest by themselves each quarter to wallets that locked into the pool. A passed proposal pays this amount divided across the filled seats that already have a pay key. Empty seats are not in that count. Drawing seats keep their portion in the bucket.
           </p>
           <label className="block text-xs text-muted">
             PULP to issue
@@ -152,8 +154,9 @@ function StakeProposals({
       ) : null}
       {kind === "redraw" ? (
         <>
-          <p className="text-sm text-body">A passed redraw names the seat only. That filled seat becomes a draw. The proposal does not name the next pool.</p>
-          <SeatSelect seats={filled} value={seat} onChange={setSeat} empty="No filled seat" />
+          <p className="text-sm text-body">
+            A redraw does not name a seat. The sealed lottery picks one seated pool by the same lowest-hash rule that fills an open seat. That pool leaves only when a revealed challenger beats it. If the challenger does not win, the roster stays. The winning challenger still fills the lowest open seat, and the proposal does not name that pool.
+          </p>
         </>
       ) : null}
       <SubmitDraft

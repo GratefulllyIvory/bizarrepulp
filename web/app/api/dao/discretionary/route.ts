@@ -16,14 +16,20 @@ export async function POST(request: Request) {
   }
   let kind = "";
   let amount = "";
+  let hash = "";
   try {
-    const body = (await request.json()) as { kind?: unknown; amount?: unknown };
-    kind = body.kind === "operate" || body.kind === "setOpsCap" ? body.kind : "";
+    const body = (await request.json()) as { kind?: unknown; amount?: unknown; hash?: unknown };
+    kind = body.kind === "operate" || body.kind === "setOpsCap" || body.kind === "migrate" ? body.kind : "";
     amount = typeof body.amount === "string" ? body.amount.trim() : "";
+    hash = typeof body.hash === "string" ? body.hash.trim() : "";
   } catch {
     kind = "";
   }
-  if (!kind || !/^\d+$/.test(amount) || BigInt(amount) <= 0n) {
+  if (kind === "migrate") {
+    if (!/^[0-9a-fA-F]{56}$/.test(hash)) {
+      return Response.json({ error: "A migration names 28 bytes of hex." }, { status: 400 });
+    }
+  } else if (!kind || !/^\d+$/.test(amount) || BigInt(amount) <= 0n) {
     return Response.json({ error: "Name an operating draw or a cap, and an amount above zero." }, { status: 400 });
   }
   if (kind === "setOpsCap" && BigInt(amount) > 36_300_000n) {

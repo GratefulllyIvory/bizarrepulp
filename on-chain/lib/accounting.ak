@@ -1,9 +1,9 @@
 use aiken/collection/list
 use aiken/primitive/bytearray
 use jury.{bounty_each, jury_pay, reward_each, voters_of}
-use seats.{apply_append, apply_redraw, opening_seats, stake_debit}
+use seats.{apply_append, lottery_redraw, opening_seats, stake_debit}
 use types.{
-  Append, Buckets, Copyright, Ids, IssueStake, Jury, JuryBallot, Kind, Migrate, Operate, Params, Pay, Proposal,
+  Append, Buckets, Copyright, Drawn, Ids, IssueStake, Jury, JuryBallot, Kind, Migrate, Operate, Params, Pay, Proposal,
   Redraw, Replenish, SetClaims, SetOpsCap, SetSplits, State,
 }
 
@@ -81,11 +81,12 @@ pub const copyright_bond = 50_000 * pulp_scale
 /// A passed SetOpsCap cannot raise the yearly operate draw above 36_300_000 PULP.
 pub const ops_cap_max = 36_300_000 * pulp_scale
 
-/// Only the council may open an operating draw or a change to its cap.
+/// Only the council may open an operating draw, a change to its cap, or a migration.
 pub fn council_opens(kind: Kind) -> Bool {
   when kind is {
     Operate { .. } -> True
     SetOpsCap { .. } -> True
+    Migrate { .. } -> True
     _ -> False
   }
 }
@@ -675,6 +676,18 @@ pub fn apply_replenish_settle(b: Buckets, winner: Option<ReplenishBid>, now: Int
 }
 
 pub fn apply_execute(state: State, kind: Kind, passed: Bool, now: Int) -> State {
+  apply_execute_drawn(state, kind, passed, now, #"", [])
+}
+
+/// `seed` and `revealed` are the sealed seat lottery. Other kinds ignore them.
+pub fn apply_execute_drawn(
+  state: State,
+  kind: Kind,
+  passed: Bool,
+  now: Int,
+  seed: ByteArray,
+  revealed: List<Drawn>,
+) -> State {
   when kind is {
     Copyright { game_hash, opener, jury } -> {
       expect bytearray.length(game_hash) == 32 && bytearray.length(opener) == 28
@@ -703,12 +716,12 @@ pub fn apply_execute(state: State, kind: Kind, passed: Bool, now: Int) -> State 
       if !passed {
         state
       } else {
-        apply_passed(state, kind, now)
+        apply_passed(state, kind, now, seed, revealed)
       }
   }
 }
 
-fn apply_passed(state: State, kind: Kind, now: Int) -> State {
+fn apply_passed(state: State, kind: Kind, now: Int, seed: ByteArray, revealed: List<Drawn>) -> State {
   when kind is {
     Copyright { .. } -> fail
     Replenish { .. } -> fail
@@ -756,7 +769,11 @@ fn apply_passed(state: State, kind: Kind, now: Int) -> State {
         expect debit <= state.buckets.stake
         State { ..state, buckets: Buckets { ..state.buckets, stake: state.buckets.stake - debit } }
       }
-      Redraw { seat } -> State { ..state, params: Params { ..state.params, seats: apply_redraw(state.params.seats, seat) } }
+      Redraw ->
+        State {
+          ..state,
+          params: Params { ..state.params, seats: lottery_redraw(state.params.seats, seed, revealed) },
+        }
       Append -> State { ..state, params: Params { ..state.params, seats: apply_append(state.params.seats) } }
   }
 }
@@ -831,7 +848,7 @@ test reward_cut_raises_purchasable() {
 }
 
 test only_the_council_opens_a_discretionary_proposal() {
-  council_opens(Operate { pulp: 1 }) && council_opens(SetOpsCap { amount: 1 }) && !council_opens(Pay { recipient: #"aa", pulp: 1, lovelace: 0 })
+  council_opens(Operate { pulp: 1 }) && council_opens(SetOpsCap { amount: 1 }) && council_opens(Migrate { script_hash: #"aa" }) && !council_opens(Pay { recipient: #"aa", pulp: 1, lovelace: 0 }) && !council_opens(Redraw)
 }
 
 test spent_purchasable_cannot_fall() fail {

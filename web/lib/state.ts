@@ -98,7 +98,7 @@ function kindLabel(kind: Kind): string {
   if (kind.kind === "setOpsCap") return `Operate cap ${kind.amount.toString()} PULP`;
   if (kind.kind === "migrate") return "Migrate the protocol script";
   if (kind.kind === "issueStake") return `Issue ${kind.amount.toString()} PULP to seated pools`;
-  if (kind.kind === "redraw") return `Redraw seat ${kind.seat.toString()}`;
+  if (kind.kind === "redraw") return "Redraw a seated pool by lottery";
   if (kind.kind === "copyright") return "Copyright claim";
   if (kind.kind === "replenish") return `Replenish the reward pool with ${pulp(kind.amount)} PULP from the DAO reserve`;
   if (kind.kind === "append") return "Open the lowest empty seat into a draw";
@@ -108,12 +108,12 @@ function kindLabel(kind: Kind): string {
 function channelOf(kind: Kind): "funding" | "rules" | "copyright" | "discretionary" {
   if (kind.kind === "pay") return "funding";
   if (kind.kind === "copyright" || kind.kind === "replenish") return "copyright";
-  if (kind.kind === "operate" || kind.kind === "setOpsCap") return "discretionary";
+  if (kind.kind === "operate" || kind.kind === "setOpsCap" || kind.kind === "migrate") return "discretionary";
   return "rules";
 }
 
 function laneOf(kind: Kind): "datum" | "stake" | "" {
-  if (kind.kind === "setClaims" || kind.kind === "setSplits" || kind.kind === "migrate") return "datum";
+  if (kind.kind === "setClaims" || kind.kind === "setSplits") return "datum";
   if (kind.kind === "issueStake" || kind.kind === "redraw" || kind.kind === "append") return "stake";
   return "";
 }

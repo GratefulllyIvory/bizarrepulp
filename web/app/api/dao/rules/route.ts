@@ -69,11 +69,7 @@ export async function POST(request: Request) {
       return fail("Free claim stays on the account. A datum proposal cannot change it.");
     }
     if (kind === "migrate") {
-      const migrate = body.migrate;
-      const hash = migrate && typeof migrate === "object" ? String((migrate as { hash?: unknown }).hash ?? "") : "";
-      if (!/^[0-9a-fA-F]{56}$/.test(hash)) return fail("A migration names 28 bytes of hex.");
-      saveRuleDraft({ lane, kind, label: `Migrate to ${hash.toLowerCase()}` });
-      return Response.json({ ok: true, title: SAVED });
+      return fail("Migration is a council proposal. Open it from the discretionary tab.");
     }
     return fail("That proposal kind is not in this tab.");
   }
@@ -86,16 +82,21 @@ export async function POST(request: Request) {
     saveRuleDraft({ lane, kind, label: `Lottery request for ${poolId.toLowerCase()}` });
     return Response.json({ ok: true, title: LOTTERY_SAVED });
   }
-  if (kind === "leave" || kind === "redraw") {
+  if (kind === "redraw") {
+    if (!seats.some((seat) => seat.tag === "filled")) return fail("No seated pool can be redrawn.");
+    saveRuleDraft({ lane, kind, label: "Redraw a seated pool by lottery" });
+    return Response.json({ ok: true, title: SAVED });
+  }
+  if (kind === "leave") {
     const index = whole(body.seat);
     const seat = index === null ? undefined : seats.find((item) => item.index === index && item.tag === "filled");
     if (!seat) return fail("Name a filled seat.");
     saveRuleDraft({
       lane,
       kind,
-      label: kind === "leave" ? `Remove ${seat.label} from seat ${seat.index + 1}` : `Redraw seat ${seat.index + 1}`,
+      label: `Remove ${seat.label} from seat ${seat.index + 1}`,
     });
-    return Response.json({ ok: true, title: kind === "leave" ? LEAVE_SAVED : SAVED });
+    return Response.json({ ok: true, title: LEAVE_SAVED });
   }
   if (kind === "append") {
     return fail("An empty seat is already in the lottery. There is no separate opening vote.");

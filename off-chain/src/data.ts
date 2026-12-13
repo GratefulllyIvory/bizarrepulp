@@ -407,7 +407,7 @@ export function encodeKind(kind: Kind): Data {
   if (kind.kind === "setOpsCap") return mConStr(4, [kind.amount]);
   if (kind.kind === "migrate") return mConStr(5, [kind.scriptHash]);
   if (kind.kind === "issueStake") return mConStr(6, [kind.amount]);
-  if (kind.kind === "redraw") return mConStr(7, [kind.seat]);
+  if (kind.kind === "redraw") return mConStr(7, []);
   if (kind.kind === "append") return mConStr(8, []);
   if (kind.kind === "replenish") return mConStr(10, [kind.amount]);
   return mConStr(9, [kind.gameHash, kind.opener, encodeJury(kind.jury)]);
@@ -490,7 +490,7 @@ export function decodeKind(value: unknown): Kind {
   if (index === 4) return { kind: "setOpsCap", amount: intOf(fields[0]) };
   if (index === 5) return { kind: "migrate", scriptHash: bytesOf(fields[0]) };
   if (index === 6) return { kind: "issueStake", amount: intOf(fields[0]) };
-  if (index === 7) return { kind: "redraw", seat: intOf(fields[0]) };
+  if (index === 7) return { kind: "redraw" };
   if (index === 8) return { kind: "append" };
   if (index === 9) {
     return {

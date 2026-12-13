@@ -4,7 +4,7 @@ use aiken/collection/pairs
 use aiken/primitive/bytearray.{length}
 use accounting.{
   ada_accounted, apply_add, apply_annual, apply_buy, apply_claim, apply_claim_buckets,
-  apply_close_quarter, apply_escrow, apply_execute, apply_free_claim, apply_fund_dao,
+  apply_close_quarter, apply_escrow, apply_execute, apply_execute_drawn, apply_free_claim, apply_fund_dao,
   apply_jury_withdraw, apply_reclaim_stake, apply_release_escrow, apply_release_idle, apply_remove, apply_replenish_settle, apply_seed,
   apply_spent, apply_swap_ada, apply_swap_pulp, bid_from_open, copyright_bond, copyright_ms,
   council_opens, dao_max_bps, initial_buckets, initial_params, note_council, pick_replenish, platform_juror_pay, precision, ReplenishBid,
@@ -33,7 +33,7 @@ use types.{
   Action, AddLiquidity, Annual, Attest, AttachPay, Birth, Block, Board, Buckets, Buy, CastJury, CastVote,
   ClaimNode, ClaimRewards, CloseQuarter, Commit, CommitJury, Copyright, DrawJury, Execute, Fill, FreeClaim, FundDao,
   Filled, Game, Ids, IssueStake, JoinJury, Jury, Kind, Leave, LeaveJury, Migrate, OpenProposal, Operate, Params, Pay,
-  PayRow, Position, Proposal, ReceiveSpent, ReclaimStake, ReclaimVote, ReleaseIdle, RemoveLiquidity, Replenish, Reveal, RevealJury,
+  PayRow, Position, Proposal, ReceiveSpent, ReclaimStake, ReclaimVote, Redraw, ReleaseIdle, RemoveLiquidity, Replenish, Reveal, RevealJury,
   SealJury, Seed, SetOpsCap, SettleReplenish, State, SwapAda, SwapPulp, VoteNode, Voucher, Withdraw, WithdrawJury,
 }
 
@@ -338,7 +338,15 @@ fn enforce_execute(tx: Transaction, action: Action, own_in: Output, hash: ByteAr
       expect council_ok(tx, council_pkh, kind, passed)
       let cont = continuation(tx, hash, kind, passed)
       expect next: State = inline(cont)
-      expect next == apply_execute(state, kind, passed, now)
+      expect next ==
+        when kind is {
+          Redraw -> {
+            let Pair(board_before, board_after) = load_board(tx, state)
+            expect board_after == board_before
+            apply_execute_drawn(state, kind, passed, now, board_before.registry.seed, board_before.registry.revealed)
+          }
+          _ -> apply_execute(state, kind, passed, now)
+        }
       expect valued(own_in, cont, state, next, policy)
       let after = only_out(tx.outputs, state.ids.proposal_hash)
       expect inline(after) ==

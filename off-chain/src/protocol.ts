@@ -961,7 +961,7 @@ export class PulpProtocol {
     const window = await this.currentWindow();
     const { utxo, state } = await this.readState();
     if (kind.kind === "replenish") throw new Error("replenish: open the debate on the protocol; this builder does not");
-    const discretionary = kind.kind === "operate" || kind.kind === "setOpsCap";
+    const discretionary = kind.kind === "operate" || kind.kind === "setOpsCap" || kind.kind === "migrate";
     if (discretionary && !this.councilPkh) throw new Error("discretionary: only the council can open this proposal");
     const claim = kind.kind === "copyright";
     if (claim && !gameUtxo) throw new Error("copyright: the game record has to be referenced");
@@ -1136,7 +1136,10 @@ export class PulpProtocol {
       }
     }
     const passed = kind.kind === "copyright" ? copyrightDelists(kind.jury, yesVotes, noVotes) : yesVotes > noVotes;
-    const next = applyExecute(state, kind, passed, window.now);
+    const lottery = kind.kind === "redraw"
+      ? decodeBoard(deserializeDatum((await this.readBoard()).output.plutusData!)).registry
+      : undefined;
+    const next = applyExecute(state, kind, passed, window.now, lottery ? { seed: lottery.seed, revealed: lottery.revealed } : undefined);
     const storedKind = kind.kind === "copyright" ? copyrightKindAtExecute(kind, state.buckets) : kind;
     const parts: object[] = [
       spend.plutus({

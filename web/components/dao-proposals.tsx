@@ -138,18 +138,12 @@ function Pair({
 }
 
 function DatumForm({ splits }: { splits: Weights }) {
-  const [kind, setKind] = useState<"setSplits" | "migrate">("setSplits");
   const [weights, setWeights] = useState<Weights>(splits);
-  const [hash, setHash] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const total = weightTotal(splits);
   const warnings = splitWarnings(splits, weights);
   const legal = warnings.length === 0;
-  const choices = [
-    ["setSplits", "Spent-token splits"],
-    ["migrate", "Migrate the script"],
-  ] as const;
   return (
     <form
       className="w-full space-y-3 rounded-md bg-panel p-4"
@@ -162,9 +156,8 @@ function DatumForm({ splits }: { splits: Weights }) {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             lane: "datum",
-            kind,
+            kind: "setSplits",
             splits: weights,
-            migrate: { hash },
           }),
         })
           .then(async (response) => {
@@ -175,48 +168,26 @@ function DatumForm({ splits }: { splits: Weights }) {
           .finally(() => setBusy(false));
       }}
     >
-      <div className="flex flex-wrap gap-1">
-        {choices.map(([id, label]) => (
-          <button key={id} type="button" className={tabClass(kind === id)} onClick={() => setKind(id)}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {kind === "setSplits" ? (
-        <>
-          <p className="text-sm text-body">
-            Each slider moves on its own. A proposal is saved only when the four weights add up to {total}, purchasable stays at least {purchasableMin(splits)} and does not fall, and a cut in rewards is matched by at least the same rise in purchasable. DAO, stake, and rewards stay at 0 or more. The mint supply shares on the funding tab are a different record.
-          </p>
-          <SplitSlider label="Purchasable" value={weights.purchasable} min={0} max={total} onChange={(value) => setWeights((current) => ({ ...current, purchasable: value }))} />
-          <SplitSlider label="Rewards" value={weights.rewards} min={0} max={total} onChange={(value) => setWeights((current) => ({ ...current, rewards: value }))} />
-          <SplitSlider label="DAO" value={weights.dao} min={0} max={total} onChange={(value) => setWeights((current) => ({ ...current, dao: value }))} />
-          <SplitSlider label="Stake" value={weights.stake} min={0} max={total} onChange={(value) => setWeights((current) => ({ ...current, stake: value }))} />
-          <p className="font-mono text-xs text-muted">
-            {weights.purchasable}/{weights.dao}/{weights.stake}/{weights.rewards}, total {weightTotal(weights)}
-          </p>
-          {legal ? (
-            <p className="text-sm text-body">This mix can be proposed.</p>
-          ) : (
-            <ul className="space-y-1 text-sm text-pink">
-              {warnings.map((warning) => (
-                <li key={warning}>{warning}</li>
-              ))}
-            </ul>
-          )}
-        </>
-      ) : null}
-      {kind === "migrate" ? (
-        <>
-          <p className="text-sm text-body">
-            A passed migration names the next protocol script, 28 bytes of hex. The council key has to sign it. It does not change the supply shares.
-          </p>
-          <label className="block text-xs text-muted">
-            Script hash
-            <input value={hash} onChange={(event) => setHash(event.target.value.trim())} className="mt-1 w-full rounded-md border border-line bg-panel-2 px-3 py-2 font-mono text-sm text-white" />
-          </label>
-        </>
-      ) : null}
-      <button type="submit" disabled={busy || (kind === "setSplits" && !legal) || (kind === "migrate" && !/^[0-9a-fA-F]{56}$/.test(hash))} className="rounded-md bg-white/10 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+      <p className="text-sm text-body">
+        Each slider moves on its own. A proposal is saved only when the four weights add up to {total}, purchasable stays at least {purchasableMin(splits)} and does not fall, and a cut in rewards is matched by at least the same rise in purchasable. DAO, stake, and rewards stay at 0 or more. The mint supply shares on the funding tab are a different record. Migration is a council proposal on the discretionary tab.
+      </p>
+      <SplitSlider label="Purchasable" value={weights.purchasable} min={0} max={total} onChange={(value) => setWeights((current) => ({ ...current, purchasable: value }))} />
+      <SplitSlider label="Rewards" value={weights.rewards} min={0} max={total} onChange={(value) => setWeights((current) => ({ ...current, rewards: value }))} />
+      <SplitSlider label="DAO" value={weights.dao} min={0} max={total} onChange={(value) => setWeights((current) => ({ ...current, dao: value }))} />
+      <SplitSlider label="Stake" value={weights.stake} min={0} max={total} onChange={(value) => setWeights((current) => ({ ...current, stake: value }))} />
+      <p className="font-mono text-xs text-muted">
+        {weights.purchasable}/{weights.dao}/{weights.stake}/{weights.rewards}, total {weightTotal(weights)}
+      </p>
+      {legal ? (
+        <p className="text-sm text-body">This mix can be proposed.</p>
+      ) : (
+        <ul className="space-y-1 text-sm text-pink">
+          {warnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
+      )}
+      <button type="submit" disabled={busy || !legal} className="rounded-md bg-white/10 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
         {busy ? "Saving…" : "Save proposal"}
       </button>
       {message ? <p className="text-sm text-body">{message}</p> : null}

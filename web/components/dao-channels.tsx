@@ -92,7 +92,7 @@ export function DaoChannels({
       {tab === "discretionary" ? (
         <div className="space-y-3">
           <p className="max-w-3xl text-sm leading-relaxed text-body">
-            These are the operating draw and its yearly cap. They spend the 20% treasury, which is reserved for a bucket that has fallen out of line and for bringing on a studio that can reasonably project at least 10,000 mint sales. Only a council account can open one. Anyone can vote. The vote locks PULP until the proposal ends, and that same amount comes back either way. It passes on a positive yes delta: locked yes PULP greater than locked no. A tie does not pass. There is no extra yes total to beat. Once it has ended with that delta, the desk notifies the council account to sign, and the PULP stays put until that one key signs. The cap starts at 0 and cannot pass 36,300,000 PULP in a year. There is no box for a council wallet. A passed operating draw pays the purchasable payee set at mint{purchasablePkh ? ` (${short(purchasablePkh)})` : ""}. A passed yearly cap pays nobody. The council key only signs.
+            These are the operating draw, its yearly cap, and a migration of the protocol script. The draw and the cap spend the 20% treasury, which is reserved for a bucket that has fallen out of line and for bringing on a studio that can reasonably project at least 10,000 mint sales. Only a council account can open one. Anyone can vote. The vote locks PULP until the proposal ends, and that same amount comes back either way. It passes on a positive yes delta: locked yes PULP greater than locked no. A tie does not pass. There is no extra yes total to beat. Once it has ended with that delta, the desk notifies the council account to sign, and the PULP stays put until that one key signs. The cap starts at 0 and cannot pass 36,300,000 PULP in a year. There is no box for a council wallet. A passed operating draw pays the purchasable payee set at mint{purchasablePkh ? ` (${short(purchasablePkh)})` : ""}. A passed yearly cap pays nobody. A passed migration names the next protocol script and moves this datum onto it. The council key signs the open and the execution.
           </p>
           <DiscretionaryOpen canPropose={canPropose} />
           <ProposalList rows={rows} empty="No discretionary proposal is live." />
@@ -112,7 +112,7 @@ export function DaoChannels({
       {tab === "rules" ? (
         <div className="space-y-4">
           <p className="max-w-3xl text-sm leading-relaxed text-body">
-            Claims, spent-token splits, migration, and the stake seats. The operating draw and its cap sit on the discretionary tab. These run on the quarter clock. A vote locks PULP until the proposal ends, and that same amount comes back either way.
+            Claims, spent-token splits, and the stake seats. Migration, the operating draw, and its cap sit on the discretionary tab, and only a council account can open those. These run on the quarter clock. A vote locks PULP until the proposal ends, and that same amount comes back either way.
           </p>
           <div className="flex gap-1" role="tablist">
             <button type="button" role="tab" aria-selected={rulesLane === "datum"} className={tabClass(rulesLane === "datum")} onClick={() => setRulesLane("datum")}>Datum</button>
@@ -147,10 +147,12 @@ export function DaoChannels({
 }
 
 function DiscretionaryOpen({ canPropose }: { canPropose: boolean }) {
-  const [kind, setKind] = useState<"operate" | "setOpsCap">("operate");
+  const [kind, setKind] = useState<"operate" | "setOpsCap" | "migrate">("operate");
   const [amount, setAmount] = useState("");
+  const [hash, setHash] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const hashOk = /^[0-9a-fA-F]{56}$/.test(hash);
   if (!canPropose) {
     return <p className="max-w-3xl text-sm leading-relaxed text-body">Only a council account can open a discretionary proposal.</p>;
   }
@@ -164,7 +166,7 @@ function DiscretionaryOpen({ canPropose }: { canPropose: boolean }) {
         void fetch("/api/dao/discretionary", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ kind, amount }),
+          body: JSON.stringify({ kind, amount, hash }),
         })
           .then(async (response) => {
             const body = (await response.json()) as { error?: string };
@@ -174,19 +176,29 @@ function DiscretionaryOpen({ canPropose }: { canPropose: boolean }) {
           .finally(() => setBusy(false));
       }}
     >
-      <p className="text-sm text-white">This council account can open a discretionary proposal. The amount is PULP. It is not a wallet address. The open still has to be signed by the council key. This desk does not hold that key.</p>
-      <div className="flex gap-1">
+      <p className="text-sm text-white">This council account can open a discretionary proposal. An amount is PULP. It is not a wallet address. A migration names the next script, 28 bytes of hex. The open still has to be signed by the council key. This desk does not hold that key.</p>
+      <div className="flex flex-wrap gap-1">
         <button type="button" className={tabClass(kind === "operate")} onClick={() => setKind("operate")}>Operating draw</button>
         <button type="button" className={tabClass(kind === "setOpsCap")} onClick={() => setKind("setOpsCap")}>Yearly cap</button>
+        <button type="button" className={tabClass(kind === "migrate")} onClick={() => setKind("migrate")}>Migrate the script</button>
       </div>
-      <input
-        value={amount}
-        onChange={(event) => setAmount(event.target.value)}
-        inputMode="numeric"
-        placeholder="PULP"
-        className="w-full rounded-md border border-line bg-panel-2 px-3 py-2 text-sm text-white"
-      />
-      <button type="submit" disabled={busy} className="rounded-md bg-white/10 px-4 py-2 text-sm font-semibold text-white">
+      {kind === "migrate" ? (
+        <input
+          value={hash}
+          onChange={(event) => setHash(event.target.value.trim())}
+          placeholder="Script hash"
+          className="w-full rounded-md border border-line bg-panel-2 px-3 py-2 font-mono text-sm text-white"
+        />
+      ) : (
+        <input
+          value={amount}
+          onChange={(event) => setAmount(event.target.value)}
+          inputMode="numeric"
+          placeholder="PULP"
+          className="w-full rounded-md border border-line bg-panel-2 px-3 py-2 text-sm text-white"
+        />
+      )}
+      <button type="submit" disabled={busy || (kind === "migrate" && !hashOk)} className="rounded-md bg-white/10 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
         {busy ? "Checking…" : "Open proposal"}
       </button>
       {message ? <p className="text-sm text-body">{message}</p> : null}

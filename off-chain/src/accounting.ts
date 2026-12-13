@@ -3,6 +3,8 @@
 /// for these positive quantities.
 /// PULP constants are base units. 1 PULP = PULP_SCALE (6 decimal places).
 
+import { blake2b256 } from "./blake2b.js";
+
 export const PULP_SCALE = 1_000_000n;
 const pulp = (display: bigint) => display * PULP_SCALE;
 
@@ -664,7 +666,7 @@ export type Kind =
   | { kind: "setOpsCap"; amount: bigint }
   | { kind: "migrate"; scriptHash: string }
   | { kind: "issueStake"; amount: bigint }
-  | { kind: "redraw"; seat: bigint }
+  | { kind: "redraw" }
   | { kind: "append" }
   | { kind: "copyright"; gameHash: string; opener: string; jury: Jury }
   | { kind: "replenish"; amount: bigint };
@@ -761,7 +763,13 @@ export function applyJuryWithdraw(b: Buckets, reward: bigint, share: bigint): Bu
   return { ...b, juryOwed: b.juryOwed - reward, juryPulp: b.juryPulp - share };
 }
 
-export function applyExecute(state: State, kind: Kind, passed: boolean, now = 0n): State {
+export function applyExecute(
+  state: State,
+  kind: Kind,
+  passed: boolean,
+  now = 0n,
+  lottery?: { seed: string; revealed: DrawnPool[] },
+): State {
   if (kind.kind === "replenish") throw new Error("replenish: settle the whole debate, not one proposal");
   if (kind.kind === "copyright") {
     if (kind.gameHash.length !== 64 || kind.opener.length !== 56) throw new Error("copyright: names");
@@ -831,7 +839,13 @@ export function applyExecute(state: State, kind: Kind, passed: boolean, now = 0n
     return { ...state, buckets: { ...state.buckets, stake: state.buckets.stake - debit } };
   }
   if (kind.kind === "redraw") {
-    return { ...state, params: { ...state.params, seats: applyRedraw(state.params.seats, Number(kind.seat)) } };
+    return {
+      ...state,
+      params: {
+        ...state.params,
+        seats: lotteryRedraw(state.params.seats, lottery?.seed ?? "", lottery?.revealed ?? []),
+      },
+    };
   }
   return { ...state, params: { ...state.params, seats: applyAppend(state.params.seats) } };
 }
@@ -861,6 +875,36 @@ export function stakePayouts(seats: Slot[], amount: bigint): Array<{ pkh: string
 
 export function stakeDebit(seats: Slot[], amount: bigint): bigint {
   return stakePayouts(seats, amount).reduce((sum, row) => sum + row.amount, 0n);
+}
+
+/** The sealed lottery picks one filled seat. It opens only when a revealed challenger beats that pool. */
+export function lotteryRedraw(seats: Slot[], seed: string, revealed: DrawnPool[]): Slot[] {
+  if (seed.length !== 64) return seats;
+  let chosen = -1;
+  let chosenScore = "";
+  seats.forEach((seat, index) => {
+    if (seat.tag !== "filled") return;
+    const score = poolScore(seed, index, seat.poolId, blake2b256);
+    if (chosen < 0 || score < chosenScore) {
+      chosen = index;
+      chosenScore = score;
+    }
+  });
+  if (chosen < 0) return seats;
+  const seated = seats.flatMap((seat) => (seat.tag === "filled" ? [seat.poolId] : []));
+  let challenger = "";
+  let challengerScore = "";
+  for (const row of revealed) {
+    if (seated.includes(row.poolId)) continue;
+    const score = poolScore(seed, chosen, row.poolId, blake2b256);
+    if (!challenger || score < challengerScore) {
+      challenger = row.poolId;
+      challengerScore = score;
+    }
+  }
+  const held = seats[chosen];
+  if (!challenger || !held || held.tag !== "filled" || !(challengerScore < chosenScore)) return seats;
+  return applyRedraw(seats, chosen);
 }
 
 export function applyRedraw(seats: Slot[], index: number): Slot[] {
