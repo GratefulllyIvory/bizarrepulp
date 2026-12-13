@@ -48,8 +48,11 @@ export function FreePulp({ press }: { press: Press }) {
     <Card kicker="Profile · Free PULP" title="First claim, once">
       <p className="text-sm leading-relaxed text-body">
         {protocol
-          ? `This press offers ${formatPulp(protocol.freeClaimAmount)} PULP to a payment key that has not claimed. Claims are ${protocol.claimsEnabled ? "open" : "closed"}. ${protocol.claimedCount.toLocaleString("en-US")} keys have already claimed. Signing uses the wallet linked to this account.`
+          ? `This account can claim ${formatPulp(protocol.freeClaimAmount)} PULP once. Claims are ${protocol.claimsEnabled ? "open" : "closed"}. ${protocol.claimedCount.toLocaleString("en-US")} keys have already claimed. Signing uses the wallet linked to this account.`
           : "Connect the devnet press to claim."}
+      </p>
+      <p className="text-sm leading-relaxed text-body">
+        That PULP comes from the 3,000,000 free-claim allocation. When that allocation runs out, nothing is added to it.
       </p>
       <button type="button" className={btnPrimary()} disabled={busy} onClick={() => void claim()}>
         {busy ? "Signing…" : "Claim free PULP"}
