@@ -768,6 +768,50 @@ export class PulpProtocol {
     ], payer);
   }
 
+  async mintAndList(gameUtxo: UTxO, price: bigint, seller: Party, payer?: TxWallet): Promise<BuiltTx> {
+    if (price <= 0n) throw new Error("A listing needs a price.");
+    const game = decodeGame(deserializeDatum(gameUtxo.output.plutusData!));
+    if (!game.allowPulp) throw new Error("This game record does not allow a PULP sale.");
+    if (game.minted >= game.maxCopies) throw new Error("Every copy allowed by this record is already minted.");
+    const { utxo, state } = await this.readState();
+    const buckets = applySpent(state.buckets, state.params, game.mintPrice);
+    const edition = game.minted + 1n;
+    const name = keyName(game.contentHash, edition);
+    const listing: ListingData = {
+      seller: seller.pkh,
+      gameHash: game.contentHash,
+      edition,
+      price,
+      currency: "pulp",
+    };
+    return this.frame([seller.pkh], [
+      ...await this.continueProtocol(utxo, action.receiveSpent(game.mintPrice), { ...state, buckets }),
+      spend.plutus({
+        utxo: gameUtxo,
+        script: this.plutus(this.bound.game),
+        redeemer: { data: { alternative: 1, fields: [] } },
+        label: "game",
+      }),
+      output({
+        address: this.bound.gameAddress,
+        value: { lovelace: 3_000_000n, [this.bound.gamePolicy + game.contentHash]: 1n },
+        datum: { type: "inline", data: encodeGame({ ...game, minted: edition }) },
+        label: "game-next",
+      }),
+      mint.plutus({
+        script: this.plutus(this.bound.key),
+        redeemer: { data: { alternative: 0, fields: [] } },
+        assets: { [name]: 1n },
+      }),
+      output({
+        address: this.bound.marketAddress,
+        value: { lovelace: 3_000_000n, [this.bound.keyPolicy + name]: 1n },
+        datum: { type: "inline", data: encodeListing(listing) },
+        label: "listing",
+      }),
+    ], payer);
+  }
+
   async cancelListing(listingUtxo: UTxO, payer?: TxWallet): Promise<BuiltTx> {
     const listing = decodeListing(deserializeDatum(listingUtxo.output.plutusData!));
     const { utxo } = await this.readState();

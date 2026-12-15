@@ -11,6 +11,8 @@ import {
 } from "bizarrepulp-off-chain/desk";
 
 import { ada, lovelaceOf, pulp } from "@/lib/format";
+import { mintPriceProblem } from "@/lib/mint";
+import { cleanPackage } from "@/lib/packages";
 import { loadChain } from "@/lib/state";
 import type { Quote } from "@/lib/types";
 
@@ -299,12 +301,12 @@ function publish(press: Awaited<ReturnType<typeof loadChain>>["press"], body: Re
   if (!title) lines.push("Give the edition a title.");
   if (!/^[0-9a-f]{32,128}$/.test(hash) || hash.length % 2 !== 0) {
     lines.push("The package hash must be an even-length hex string, 32 to 128 characters.");
+  } else if (!cleanPackage(hash)) {
+    lines.push("Pin the zip on this desk before registering. The desk scans it and keeps it only when the scan is clean.");
   }
   if (!/^\d+$/.test(copies) || BigInt(copies) < 1n) lines.push("Max copies starts at 1. It can only be raised later.");
-  const den = BigInt(protocol.spentDen);
-  if (!/^\d+$/.test(price) || BigInt(price) <= 0n || BigInt(price) % den !== 0n) {
-    lines.push(`The mint price in PULP must divide evenly by ${den.toString()}.`);
-  }
+  const problem = mintPriceProblem(price, protocol.spentDen);
+  if (problem) lines.push(problem);
   const percent = Number(royalty);
   const min = protocol.royaltyMinBps / 100;
   const max = protocol.royaltyMaxBps / 100;
@@ -324,7 +326,7 @@ function publish(press: Awaited<ReturnType<typeof loadChain>>["press"], body: Re
     title: "The mint rules accept this edition.",
     lines: [
       `${title} can be registered under that package hash.`,
-      `${copies} copies, ${price} PULP each, ${percent}% royalty.`,
+      `${copies} copies. The developer pays ${price} PULP each time a key is minted. Royalty is ${percent}%.`,
       "The package also needs an origin packet bound to this publisher. A copy of a game body that is already on the press is refused.",
       "Signing the mint needs a wallet on this devnet. This check does not submit a transaction.",
     ],

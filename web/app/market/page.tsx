@@ -1,8 +1,11 @@
 import Link from "next/link";
 
 import { MarketBrowser } from "@/components/market";
+import { artMap } from "@/lib/desk-art";
 import { count, pulp } from "@/lib/format";
 import { loadChain } from "@/lib/state";
+
+export const dynamic = "force-dynamic";
 
 export default async function MarketPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const params = await searchParams;
@@ -41,7 +44,7 @@ export default async function MarketPage({ searchParams }: { searchParams: Promi
         </div>
       </dl>
 
-      <MarketBrowser games={press.games} listings={press.listings} initialQuery={params.q ?? ""} />
+      <MarketBrowser games={press.games} listings={press.listings} covers={artMap(press.games)} initialQuery={params.q ?? ""} />
 
       <section className="space-y-2">
         <h2 className="text-sm font-semibold text-white">Still at the scripts</h2>

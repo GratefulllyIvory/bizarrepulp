@@ -223,14 +223,19 @@ export function AccountButton() {
   }
 
   const who = session?.provider === "guest" ? "Guest" : session?.name.split(" ")[0];
-  const label = session ? `${who} · ${wallet.connected ? `${pulp} PULP` : "connect wallet"}` : wallet.connected ? `${ada} ADA · ${pulp} PULP` : "Connect";
+  const walletName = wallet.connected && wallet.connected.name !== "local" ? wallet.connected.name : "";
+  const label = session
+    ? `${who} · ${wallet.connected ? `${walletName ? `${walletName} · ` : ""}${pulp} PULP` : "connect wallet"}`
+    : wallet.connected
+      ? `${walletName ? `${walletName} · ` : ""}${ada} ADA · ${pulp} PULP`
+      : "Connect";
 
   return (
     <div className="relative shrink-0" ref={menuRef}>
       <button
         type="button"
         onClick={() => {
-          if (!wallet.connected) void wallet.connectLocal();
+          if (!wallet.connected && wallet.chain !== "mainnet") void wallet.connectLocal();
           setOpen((value) => !value);
         }}
         className="flex max-w-[18rem] items-center gap-2 rounded-full bg-steam px-3 py-1.5 text-sm font-semibold text-header"
@@ -249,6 +254,8 @@ export function AccountButton() {
               session={session}
               ada={ada}
               pulp={pulp}
+              connectedAddress={wallet.connected?.address ?? ""}
+              connectedName={walletName}
               linked={Boolean(linked)}
               guest={Boolean(guest)}
               cognito={account.cognito}
@@ -336,6 +343,8 @@ function SignedIn({
   session,
   ada,
   pulp,
+  connectedAddress,
+  connectedName,
   linked,
   guest,
   cognito,
@@ -346,6 +355,8 @@ function SignedIn({
   session: AccountSession;
   ada: string;
   pulp: string;
+  connectedAddress: string;
+  connectedName: string;
   linked: boolean;
   guest: boolean;
   cognito: boolean;
@@ -376,9 +387,13 @@ function SignedIn({
           ))}
         </div>
       ) : null}
+      <p className="text-[11px] tracking-wide text-muted uppercase">{connectedName ? `Connected ${connectedName}` : "Connected wallet"}</p>
       <p className="text-sm font-semibold text-white">{ada} ADA · {pulp} PULP</p>
       <p className="text-xs text-steam">Voting power {votingPower(pulpAmount(pulp)).toFixed(2)} · cap 5 at 1,000,000 PULP</p>
-      {session.address ? <p className="font-mono text-[11px] text-steam">{short(session.address)}</p> : null}
+      {connectedAddress ? <p className="font-mono text-[11px] text-steam">{short(connectedAddress)}</p> : <p className="text-xs text-muted">Connect a wallet to see its address.</p>}
+      {session.address && connectedAddress && session.address !== connectedAddress ? (
+        <p className="text-xs leading-relaxed text-muted">Saved on this account: {short(session.address)}. The balance above is the connected wallet, and a purchase signs with that wallet.</p>
+      ) : null}
       {linked ? (
         <p className="text-xs text-muted">
           {guest
@@ -386,9 +401,14 @@ function SignedIn({
             : "This wallet is the one on the account. Collected and created both read it."}
         </p>
       ) : (
-        <button type="button" onClick={onLink} className="w-full rounded-xl border border-ok/40 px-3 py-2 text-sm text-ok">
-          {guest ? "Read the connected wallet instead" : "Use the connected wallet for this account"}
-        </button>
+        <>
+          <p className="text-xs leading-relaxed text-muted">
+            Buy and Cancel follow the connected wallet. The button below writes that wallet onto this account in place of the saved address.
+          </p>
+          <button type="button" onClick={onLink} className="w-full rounded-xl border border-ok/40 px-3 py-2 text-sm text-ok">
+            {guest ? "Read the connected wallet instead" : "Replace the saved wallet with the connected one"}
+          </button>
+        </>
       )}
       <div className="grid grid-cols-2 gap-2">
         <Link href="/dashboard" className="rounded-xl bg-white/5 px-3 py-2 text-center text-sm text-white">

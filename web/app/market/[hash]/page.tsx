@@ -3,6 +3,7 @@ import Link from "next/link";
 import { GameDesk } from "@/components/game-desk";
 import { accountByPaymentKey, readSession } from "@/lib/account-server";
 import { gameBoard } from "@/lib/community";
+import { deskArt } from "@/lib/desk-art";
 import { editionsHeld, paymentKey } from "@/lib/keys";
 import { packageByHash } from "@/lib/packages";
 import { short } from "@/lib/format";
@@ -35,6 +36,7 @@ export default async function GamePage({ params }: { params: Promise<{ hash: str
       game={game}
       listings={press.listings.filter((item) => item.gameHash === hash)}
       store={storefrontFor(game.title)}
+      cover={deskArt(game.title, game.hash)}
       board={board}
       developer={creatorAccount?.name ?? "Developer"}
       creator={viewer !== "" && viewer === game.owner}
@@ -45,10 +47,10 @@ export default async function GamePage({ params }: { params: Promise<{ hash: str
       pin={
         pin?.pin
           ? {
-              cid: pin.pin.cid,
               bytes: pin.pin.bytes,
               match: pin.pin.sha256 === hash,
               scanned: Boolean(pin.scan?.clean),
+              encrypted: Boolean(pin.seal?.ipfs),
               files: pin.files,
             }
           : null

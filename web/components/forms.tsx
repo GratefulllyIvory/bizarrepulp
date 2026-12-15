@@ -8,6 +8,7 @@ import { useState } from "react";
 import { submitChain } from "@/lib/chain-client";
 import { DAEGON_PACKAGE } from "@/lib/daegon-package";
 import { ada, pulp as formatPulp } from "@/lib/format";
+import { mintPriceProblem } from "@/lib/mint";
 import type { Press } from "@/lib/types";
 
 import { Pipeline } from "./pipeline";
@@ -351,7 +352,7 @@ export function PublishForm({ press }: { press: Press }) {
   const [title, setTitle] = useState(mainnet ? "" : DAEGON_PACKAGE.title);
   const [hash, setHash] = useState(mainnet ? "" : DAEGON_PACKAGE.packageHash);
   const [copies, setCopies] = useState("100");
-  const [price, setPrice] = useState("60");
+  const [price, setPrice] = useState("6");
   const [royalty, setRoyalty] = useState("5");
   const [allowAda, setAllowAda] = useState(true);
   const [allowPulp, setAllowPulp] = useState(false);
@@ -360,6 +361,39 @@ export function PublishForm({ press }: { press: Press }) {
   const min = press.protocol ? press.protocol.royaltyMinBps / 100 : 0;
   const max = press.protocol ? press.protocol.royaltyMaxBps / 100 : 49;
   const den = press.protocol?.spentDen ?? "6";
+
+  function rejectMint(): boolean {
+    const problem = mintPriceProblem(price, den);
+    if (!problem) return false;
+    setResult({ ok: false, title: problem, lines: ["The check is the mint price modulo 6. A remainder other than 0 is refused."] });
+    return true;
+  }
+
+  async function rejectUnscanned(): Promise<boolean> {
+    const wanted = hash.trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(wanted)) {
+      setResult({
+        ok: false,
+        title: "Pin the zip first.",
+        lines: ["The package hash is the SHA-256 the desk prints after a clean scan."],
+      });
+      return true;
+    }
+    try {
+      const response = await fetch(`/api/pin?hash=${wanted}`);
+      const body = (await response.json()) as { ok?: boolean; title?: string };
+      if (body.ok) return false;
+      setResult({
+        ok: false,
+        title: body.title || "This hash has no clean scan on the desk.",
+        lines: ["Upload the zip on this page. The desk scans it before it keeps the pin."],
+      });
+      return true;
+    } catch {
+      setResult({ ok: false, title: "The desk could not confirm the scan.", lines: [] });
+      return true;
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -397,7 +431,7 @@ export function PublishForm({ press }: { press: Press }) {
         </section>
         )}
         <p className="text-sm leading-relaxed text-body">
-          Royalty is {min}% to {max}%, set here and kept. The mint price must divide by {den}. Check tests those rules. Register on mainnet asks the connected wallet to sign the game record.
+          Upload the zip above before this form. The desk scans that zip, encrypts it, and pins the encrypted file on IPFS. The package hash is the SHA-256 of the plain zip. The developer pays the mint in PULP, so this field opens at 6, the minimum. Every mint price has to be a whole number of PULP that divides by 6 with no remainder. The protocol splits each mint into sixths — 3 purchasable, 1 to the DAO, 1 to stake, and 1 to rewards — so a price with a remainder cannot be recorded. Royalty is {min}% to {max}%, set here and kept. Register on mainnet asks the connected wallet to sign the game record.
         </p>
         <div className={`grid gap-4 ${acknowledged ? "" : "pointer-events-none opacity-40"}`}>
           <Field label="Title">
@@ -433,9 +467,13 @@ export function PublishForm({ press }: { press: Press }) {
               type="button"
               disabled={!acknowledged}
               className={btnGhost("disabled:opacity-40")}
-              onClick={() =>
-                void ask({ action: "publish", acknowledged, title, hash, copies, price, royalty, allowAda, allowPulp, address }).then(setResult)
-              }
+              onClick={() => {
+                if (rejectMint()) return;
+                void rejectUnscanned().then((blocked) => {
+                  if (blocked) return;
+                  void ask({ action: "publish", acknowledged, title, hash, copies, price, royalty, allowAda, allowPulp, address }).then(setResult);
+                });
+              }}
             >
               Check this edition
             </button>
@@ -444,6 +482,9 @@ export function PublishForm({ press }: { press: Press }) {
               disabled={!acknowledged}
               className={btnPrimary("disabled:opacity-40")}
               onClick={() => {
+                if (rejectMint()) return;
+                void rejectUnscanned().then((blocked) => {
+                if (blocked) return;
                 if (!wallet.connected || wallet.connected.networkId !== 1) {
                   setResult({ ok: false, title: "Connect a mainnet wallet.", lines: ["That wallet signs the game record."] });
                   return;
@@ -464,6 +505,7 @@ export function PublishForm({ press }: { press: Press }) {
                   allowPulp,
                   royaltyAddress: address || wallet.connected.address,
                 }).then(setResult);
+                });
               }}
             >
               Register on mainnet
@@ -541,7 +583,7 @@ export function Holdings({ press }: { press: Press }) {
           <div className="space-y-2 font-mono text-sm">
             <p className="break-all text-xs text-muted">{connected.address}</p>
             <p>{lovelace ? `${(Number(lovelace.quantity) / 1_000_000).toLocaleString("en-US")} ADA` : "0 ADA"}</p>
-            <p>{pulpAsset ? `${Number(pulpAsset.quantity).toLocaleString("en-US")} PULP` : "0 PULP in this wallet"}</p>
+            <p>{pulpAsset ? `${formatPulp(pulpAsset.quantity)} PULP` : "0 PULP in this wallet"}</p>
             <p>
               {keys.length} key{keys.length === 1 ? "" : "s"} under the edition policy
             </p>

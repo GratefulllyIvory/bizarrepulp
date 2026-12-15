@@ -7,7 +7,8 @@ import { deserializeAddress, deserializeDatum, KoiosProvider, stringToHex, TxBui
 import { CborWriter, CostModel, Costmdls, Transaction } from "@meshsdk/core-cst";
 import { blake2b } from "@noble/hashes/blake2b";
 
-import { decodeGame } from "./data.js";
+import { decodeGame, decodeListing, keyName } from "./data.js";
+import { MAINNET_PAYEE_ADDRESS, MAINNET_PAYEE_PKH } from "./payee.js";
 import { PulpProtocol, type Party } from "./protocol.js";
 
 const SEED = {
@@ -24,7 +25,7 @@ const COUNCIL_ADDRESS =
 const MAX_TX_BYTES = 16384;
 const PULP_SCALE = 1_000_000n;
 
-export type ChainAction = "claim" | "buy-pulp" | "publish" | "mint-edition";
+export type ChainAction = "claim" | "buy-pulp" | "publish" | "mint-edition" | "mint-and-list" | "cancel-listing" | "list-key" | "buy-listing";
 
 export type ChainRequest = {
   action: ChainAction;
@@ -39,6 +40,9 @@ export type ChainRequest = {
   allowAda?: boolean;
   allowPulp?: boolean;
   royaltyAddress?: string;
+  price?: string;
+  edition?: string;
+  currency?: "ada" | "pulp";
 };
 
 export type BuiltChainTx = {
@@ -85,6 +89,20 @@ function councilPkh(): string {
   return parsed.pubKeyHash;
 }
 
+async function paymentAddress(pkh: string): Promise<string> {
+  if (pkh.toLowerCase() === MAINNET_PAYEE_PKH) return MAINNET_PAYEE_ADDRESS;
+  const response = await fetch("https://api.koios.rest/api/v1/credential_utxos", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ _payment_credentials: [pkh.toLowerCase()] }),
+  });
+  if (!response.ok) throw new Error("A payee address could not be read from mainnet.");
+  const rows = (await response.json()) as Array<{ address?: string }>;
+  const address = rows.map((row) => row.address ?? "").find((item) => item.startsWith("addr1"));
+  if (!address) throw new Error("A payee on this sale has no spendable output, so the payment has no address.");
+  return address;
+}
+
 function partyOf(address: string): Party {
   const parsed = deserializeAddress(address);
   if (!parsed.pubKeyHash || !/^[0-9a-fA-F]{56}$/.test(parsed.pubKeyHash)) {
@@ -94,9 +112,14 @@ function partyOf(address: string): Party {
 }
 
 function ownedUtxos(utxos: UTxO[], pkh: string): UTxO[] {
+  const council = councilPkh().toLowerCase();
   return utxos.filter((utxo) => {
+    if (utxo.output.scriptRef || utxo.output.scriptHash) return false;
+    if (utxo.output.address === COUNCIL_ADDRESS) return false;
     try {
-      return deserializeAddress(utxo.output.address).pubKeyHash?.toLowerCase() === pkh;
+      const found = deserializeAddress(utxo.output.address).pubKeyHash?.toLowerCase();
+      if (!found || found === council) return false;
+      return found === pkh;
     } catch {
       return false;
     }
@@ -168,6 +191,13 @@ async function correctScriptDataHash(hex: string, provider: KoiosProvider): Prom
   return `${parts[0]}${expected}${parts[1]}`;
 }
 
+function finishPlain(built: { tx: string }): BuiltChainTx {
+  const partialTx = canonicalize(built.tx);
+  const bytes = partialTx.length / 2;
+  if (bytes > MAX_TX_BYTES) throw new Error(`The transaction is ${bytes.toLocaleString("en-US")} bytes. Cardano accepts 16,384.`);
+  return { partialTx, bytes };
+}
+
 async function finish(built: { tx: string }, provider: KoiosProvider): Promise<BuiltChainTx> {
   const canonical = canonicalize(built.tx);
   const partialTx = await correctScriptDataHash(canonical, provider);
@@ -190,7 +220,7 @@ async function poolLaneReady(protocol: PulpProtocol): Promise<boolean> {
 }
 
 function scriptsFor(action: ChainAction): string[] {
-  if (action === "mint-edition") return ["pool", "protocol", "board", "game", "key"];
+  if (action === "mint-edition" || action === "mint-and-list") return ["pool", "protocol", "board", "game", "key"];
   if (action === "claim" || action === "buy-pulp") return ["pool", "protocol", "board"];
   return [];
 }
@@ -215,6 +245,9 @@ async function attachReferences(protocol: PulpProtocol, provider: KoiosProvider)
 export async function buildUserAction(request: ChainRequest): Promise<BuiltChainTx> {
   const payer = partyOf(request.changeAddress);
   if (!request.changeAddress.startsWith("addr1")) throw new Error("A mainnet wallet address is required.");
+  if (payer.pkh === councilPkh().toLowerCase()) {
+    throw new Error("This wallet holds the locked reference scripts. Connect the other wallet to buy or cancel. This desk will not spend these outputs.");
+  }
   const utxos = ownedUtxos(request.utxos, payer.pkh);
   if (utxos.length === 0) throw new Error("The wallet returned no outputs it can spend.");
   const provider = koios();
@@ -224,7 +257,7 @@ export async function buildUserAction(request: ChainRequest): Promise<BuiltChain
     const found = await attachReferences(protocol, provider);
     const missing = needs.filter((name) => !found.has(name));
     if (missing.length > 0) {
-      const label = request.action === "mint-edition" ? "mint" : request.action === "claim" ? "claim" : "purchase";
+      const label = request.action === "mint-edition" || request.action === "mint-and-list" ? "mint" : request.action === "claim" ? "claim" : "purchase";
       throw new Error(
         `A PULP ${label} points at the ${missing.join(", ")} reference ${missing.length === 1 ? "script" : "scripts"}. ${missing.length === 1 ? "That output is" : "Those outputs are"} not on mainnet yet.`,
       );
@@ -260,6 +293,100 @@ export async function buildUserAction(request: ChainRequest): Promise<BuiltChain
     });
     return finish(built, provider);
   }
+  if (request.action === "cancel-listing") {
+    const contentHash = (request.contentHash ?? "").replace(/^0x/, "").toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(contentHash)) throw new Error("The package hash must be 64 hex characters.");
+    if (!request.edition || !/^\d+$/.test(request.edition)) throw new Error("The edition number is required.");
+    const edition = BigInt(request.edition);
+    protocol.remember(payer);
+    const listed = await provider.fetchAddressUTxOs(protocol.bound.marketAddress);
+    const listingUtxo = listed.find((utxo) => {
+      if (!utxo.output.plutusData) return false;
+      try {
+        const listing = decodeListing(deserializeDatum(utxo.output.plutusData));
+        return listing.gameHash === contentHash && listing.edition === edition;
+      } catch {
+        return false;
+      }
+    });
+    if (!listingUtxo?.output.plutusData) throw new Error("That edition is not listed.");
+    const listing = decodeListing(deserializeDatum(listingUtxo.output.plutusData));
+    if (listing.seller !== payer.pkh) throw new Error("Connect the wallet that listed this key. That wallet signs the cancel.");
+    return finish(await protocol.cancelListing(listingUtxo, { changeAddress: payer.address, utxos } as never), provider);
+  }
+  if (request.action === "list-key") {
+    const contentHash = (request.contentHash ?? "").replace(/^0x/, "").toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(contentHash)) throw new Error("The package hash must be 64 hex characters.");
+    if (!request.edition || !/^\d+$/.test(request.edition)) throw new Error("The edition number is required.");
+    const currency = request.currency === "ada" ? "ada" : request.currency === "pulp" ? "pulp" : "";
+    if (!currency) throw new Error("Choose ADA or PULP for the listing.");
+    if (!request.price || !/^\d+$/.test(request.price) || request.price === "0") throw new Error("Enter a price greater than zero.");
+    const price = BigInt(request.price);
+    const edition = BigInt(request.edition);
+    const games = await provider.fetchAddressUTxOs(protocol.bound.gameAddress);
+    const gameUtxo = games.find((utxo) => {
+      if (!utxo.output.plutusData) return false;
+      try {
+        return decodeGame(deserializeDatum(utxo.output.plutusData)).contentHash === contentHash;
+      } catch {
+        return false;
+      }
+    });
+    if (!gameUtxo?.output.plutusData) throw new Error("That package is not registered on the mainnet press.");
+    const game = decodeGame(deserializeDatum(gameUtxo.output.plutusData));
+    if (currency === "pulp" && !game.allowPulp) throw new Error("This game record does not allow a PULP sale.");
+    if (currency === "ada" && !game.allowAda) throw new Error("This game record does not allow an ADA sale.");
+    const unit = (protocol.bound.keyPolicy + keyName(contentHash, edition)).toLowerCase();
+    const keyUtxo = utxos.find((utxo) => utxo.output.amount.some((asset) => asset.unit.toLowerCase() === unit && BigInt(asset.quantity) >= 1n));
+    if (!keyUtxo) throw new Error("That edition is not in this wallet. Connect the wallet that holds the key.");
+    protocol.remember(payer);
+    return finishPlain(await protocol.list(keyUtxo, { seller: payer.pkh, gameHash: contentHash, edition, price, currency }, { changeAddress: payer.address, utxos } as never));
+  }
+  if (request.action === "buy-listing") {
+    const contentHash = (request.contentHash ?? "").replace(/^0x/, "").toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(contentHash)) throw new Error("The package hash must be 64 hex characters.");
+    if (!request.edition || !/^\d+$/.test(request.edition)) throw new Error("The edition number is required.");
+    const edition = BigInt(request.edition);
+    const listed = await provider.fetchAddressUTxOs(protocol.bound.marketAddress);
+    const listingUtxo = listed.find((utxo) => {
+      if (!utxo.output.plutusData) return false;
+      try {
+        const listing = decodeListing(deserializeDatum(utxo.output.plutusData));
+        return listing.gameHash === contentHash && listing.edition === edition;
+      } catch {
+        return false;
+      }
+    });
+    if (!listingUtxo?.output.plutusData) throw new Error("That edition is not listed.");
+    const listing = decodeListing(deserializeDatum(listingUtxo.output.plutusData));
+    if (listing.seller.toLowerCase() === payer.pkh) throw new Error("A wallet cannot buy its own listing.");
+    const games = await provider.fetchAddressUTxOs(protocol.bound.gameAddress);
+    const gameUtxo = games.find((utxo) => {
+      if (!utxo.output.plutusData) return false;
+      try {
+        return decodeGame(deserializeDatum(utxo.output.plutusData)).contentHash === contentHash;
+      } catch {
+        return false;
+      }
+    });
+    if (!gameUtxo?.output.plutusData) throw new Error("That package is not registered on the mainnet press.");
+    const game = decodeGame(deserializeDatum(gameUtxo.output.plutusData));
+    if (listing.currency === "pulp" && !game.allowPulp) throw new Error("This game record does not allow a PULP sale.");
+    if (listing.currency === "ada" && !game.allowAda) throw new Error("This game record does not allow an ADA sale.");
+    const { state } = await protocol.readState();
+    protocol.remember(payer);
+    const known = new Map<string, string>();
+    const rememberPkh = async (pkh: string) => {
+      if (known.has(pkh)) return;
+      const address = pkh === payer.pkh ? payer.address : await paymentAddress(pkh);
+      known.set(pkh, address);
+      protocol.remember({ pkh, address });
+    };
+    await rememberPkh(listing.seller);
+    await rememberPkh(game.royaltyPkh);
+    await rememberPkh(state.params.platformPkh);
+    return finish(await protocol.buyListing(listingUtxo, gameUtxo, payer, { changeAddress: payer.address, utxos } as never), provider);
+  }
   const contentHash = (request.contentHash ?? "").replace(/^0x/, "").toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(contentHash)) throw new Error("The package hash must be 64 hex characters.");
   const games = await provider.fetchAddressUTxOs(protocol.bound.gameAddress);
@@ -272,6 +399,10 @@ export async function buildUserAction(request: ChainRequest): Promise<BuiltChain
     }
   });
   if (!gameUtxo) throw new Error("That package is not registered on the mainnet press.");
+  if (request.action === "mint-and-list") {
+    const price = wholePulp(request.price ?? "60", "List price");
+    return finish(await protocol.mintAndList(gameUtxo, price, payer, { changeAddress: payer.address, utxos } as never), provider);
+  }
   return finish(await protocol.mintEdition(gameUtxo, payer, { changeAddress: payer.address, utxos } as never), provider);
 }
 

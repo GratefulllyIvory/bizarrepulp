@@ -4,6 +4,8 @@ import { SwapDesk } from "@/components/forms";
 import { ada, pulp } from "@/lib/format";
 import { loadChain } from "@/lib/state";
 
+export const dynamic = "force-dynamic";
+
 export default async function PoolPage() {
   const { press } = await loadChain();
   const buckets = press.protocol?.buckets;

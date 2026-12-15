@@ -1,6 +1,8 @@
 import { DeskForms } from "@/components/forms";
 import { loadChain } from "@/lib/state";
 
+export const dynamic = "force-dynamic";
+
 export default async function DeskPage() {
   const { press } = await loadChain();
   return (

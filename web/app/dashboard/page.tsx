@@ -49,6 +49,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     <ProfileDesk
       name={guest ? "Guest" : session.name}
       email={session.email}
+      address={session.address}
       guest={guest}
       ada={profile.ada}
       pulp={profile.pulp}

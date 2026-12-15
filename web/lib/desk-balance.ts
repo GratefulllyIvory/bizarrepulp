@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { MeshWallet, YaciProvider } from "@meshsdk/core";
 
+import { pulp as formatPulp } from "@/lib/format";
 import { addressUtxos } from "@/lib/provider";
 import { loadChain } from "@/lib/state";
 
@@ -82,7 +83,7 @@ async function fromIndexer(address: string): Promise<DeskBalance | null> {
   return {
     address,
     ada: formatAda(totals.get("lovelace") ?? 0n),
-    pulp: Number(pulpQty).toLocaleString("en-US"),
+    pulp: formatPulp(pulpQty),
     balance,
   };
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { resolvePaymentKeyHash } from "@meshsdk/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -8,6 +9,10 @@ import type { Press } from "@/lib/types";
 import { count, pulp, short } from "@/lib/format";
 import type { StorePage } from "@/lib/storefront";
 
+import { submitChain } from "@/lib/chain-client";
+
+import { EditionChips } from "./edition-chips";
+import { KeyDownload } from "./key-download";
 import { btnPrimary, Result } from "./ui";
 import { useWallet } from "./wallet";
 
@@ -22,11 +27,20 @@ type Board = {
   asked: boolean;
   page: { headline: string; about: string; shots?: Array<{ src: string; caption: string }>; video?: string } | null;
 };
+function paymentOf(address: string | null | undefined): string {
+  if (!address) return "";
+  try {
+    return resolvePaymentKeyHash(address).toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 type Pin = {
-  cid: string;
   bytes: number;
   match: boolean;
   scanned: boolean;
+  encrypted: boolean;
   files: Array<{ name: string; bytes: number; sha256: string }>;
 } | null;
 
@@ -34,6 +48,7 @@ export function GameDesk({
   game,
   listings,
   store,
+  cover,
   board,
   developer,
   creator,
@@ -47,6 +62,7 @@ export function GameDesk({
   game: Press["games"][number];
   listings: Press["listings"];
   store: StorePage | null;
+  cover: string | null;
   board: Board;
   developer: string;
   creator: boolean;
@@ -59,6 +75,10 @@ export function GameDesk({
 }) {
   const router = useRouter();
   const wallet = useWallet();
+  const actor = wallet.connected?.address ? paymentOf(wallet.connected.address) : viewer.toLowerCase();
+  const mine = (seller: string) => actor !== "" && seller.toLowerCase() === actor;
+  const actingCreator = actor !== "" && actor === game.owner.toLowerCase();
+  const showHeld = !wallet.connected?.address || paymentOf(wallet.connected.address) === viewer.toLowerCase();
   const pageShots = board.page?.shots ?? [];
   const shots = pageShots.length > 0 ? pageShots : (store?.shots ?? []);
   const video = board.page?.video || store?.video || "";
@@ -73,7 +93,7 @@ export function GameDesk({
   const [result, setResult] = useState<Quote>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [sign, setSign] = useState<{ title: string; lines: string[]; body: Record<string, string> } | null>(null);
-  const buyable = listings.filter((listing) => listing.seller !== viewer);
+  const buyable = listings.filter((listing) => !mine(listing.seller));
   const pulpOffers = buyable.filter((listing) => listing.currency === "pulp").sort((a, b) => Number(a.price) - Number(b.price));
   const adaOffers = buyable.filter((listing) => listing.currency === "ada").sort((a, b) => Number(a.price) - Number(b.price));
   const offer = pulpOffers[0] ?? adaOffers[0];
@@ -102,8 +122,32 @@ function money(listing: { price: string; currency: string }) {
       setResult({ ok: false, title: payload.title ?? "The file was not saved.", lines: [] });
       return;
     }
-    if (asVideo) setVideoUrl(payload.src);
-    else setShotRows((rows) => rows.length >= 8 ? rows : [...rows, { src: payload.src!, caption: file.name.replace(/\.[^.]+$/, "") }]);
+    if (asVideo) {
+      setVideoUrl(payload.src);
+      return;
+    }
+    if (shotRows.length >= 8) {
+      setResult({ ok: false, title: "The gallery already has eight images.", lines: [] });
+      return;
+    }
+    const next = [...shotRows, { src: payload.src, caption: file.name.replace(/\.[^.]+$/, "") }];
+    setShotRows(next);
+    await community({ action: "page", headline, about, shots: next, video: videoUrl });
+  }
+
+  async function placeShot(index: number, to: number) {
+    if (to < 0 || to >= shotRows.length || to === index) return;
+    const next = shotRows.slice();
+    const [item] = next.splice(index, 1);
+    next.splice(to, 0, item);
+    setShotRows(next);
+    await community({ action: "page", headline, about, shots: next, video: videoUrl });
+  }
+
+  async function removeShot(index: number) {
+    const next = shotRows.filter((_, itemIndex) => itemIndex !== index);
+    setShotRows(next);
+    await community({ action: "page", headline, about, shots: next, video: videoUrl });
   }
 
   async function community(body: Record<string, unknown>) {
@@ -123,12 +167,21 @@ function money(listing: { price: string; currency: string }) {
     setBusy("sign");
     setResult(null);
     try {
-      const response = await fetch("/api/pipeline", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(sign.body),
-      });
-      const payload = (await response.json()) as Quote;
+      let payload: Quote;
+      if (wallet.chain === "mainnet" && sign.body.step === "votea-fulfill") {
+        payload = await submitChain(wallet, { action: "mint-and-list", contentHash: game.hash, price: "60" });
+      } else if (wallet.chain === "mainnet" && sign.body.step === "votea-cancel") {
+        payload = await submitChain(wallet, { action: "cancel-listing", contentHash: game.hash, edition: sign.body.edition });
+      } else if (wallet.chain === "mainnet" && sign.body.step === "votea-buy") {
+        payload = await submitChain(wallet, { action: "buy-listing", contentHash: sign.body.hash || game.hash, edition: sign.body.edition });
+      } else {
+        const response = await fetch("/api/pipeline", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(sign.body),
+        });
+        payload = (await response.json()) as Quote;
+      }
       setResult(payload);
       if (payload?.ok && sign.body.step === "votea-fulfill") await community({ action: "clear" });
       if (payload?.ok) {
@@ -146,17 +199,18 @@ function money(listing: { price: string; currency: string }) {
   return (
     <div className="space-y-6">
       <section className="relative overflow-hidden rounded-md bg-black shadow-[0_0_0_1px_rgba(102,192,244,0.35),0_24px_50px_rgba(0,0,0,0.45)]">
-        {store ? <img src={store.capsule} alt="" className="h-72 w-full object-cover opacity-50 md:h-80" /> : <div className="h-48 bg-panel-2" />}
+        {cover ? <img src={cover} alt="" className="h-72 w-full object-cover opacity-50 md:h-80" /> : <div className="h-48 bg-panel-2" />}
         <div className="absolute inset-0 bg-gradient-to-r from-[#0b1219] via-[#0b1219]/80 to-transparent" />
         <div className="absolute inset-0 flex flex-col justify-end p-6">
           <p className={`text-sm font-semibold ${tone}`}>{board.label}{total > 0 ? ` · ${pct}% of ${total}` : ""}</p>
           <h1 className="mt-1 text-4xl font-semibold text-white">{game.title}</h1>
           <p className="mt-2 text-sm text-body">{board.page?.headline || store?.headline || "A numbered key on this press."}</p>
           <p className="mt-2 text-sm text-steam">By {developer}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             {(store?.tags ?? ["Cardano", "Key"]).map((tag) => (
               <span key={tag} className="rounded-sm bg-white/10 px-2 py-1 text-[11px] tracking-wide text-steam uppercase">{tag}</span>
             ))}
+            <EditionChips game={game} listings={listings} />
           </div>
         </div>
       </section>
@@ -185,7 +239,7 @@ function money(listing: { price: string; currency: string }) {
         <div className="space-y-4">
           <div className="overflow-hidden rounded-sm bg-black shadow-[0_0_0_1px_rgba(255,255,255,0.08)]">
             {showVideo && video ? (
-              <video src={video} className="aspect-video w-full bg-black" controls poster={store?.capsule} />
+              <video src={video} className="aspect-video w-full bg-black" controls poster={cover ?? undefined} />
             ) : shots[shot] ? (
               <img src={shots[shot].src} alt={shots[shot].caption} className="aspect-video w-full object-cover" />
             ) : (
@@ -229,12 +283,23 @@ function money(listing: { price: string; currency: string }) {
                 <textarea value={about} onChange={(event) => setAbout(event.target.value)} rows={5} className="w-full rounded-md border border-line bg-panel-2 px-3 py-2 text-sm text-white" aria-label="About this game" />
                 <div className="space-y-2 rounded-md bg-black/30 p-3">
                   <p className="text-sm font-semibold text-white">Gallery</p>
-                  <p className="text-xs text-muted">Up to eight images and one preview video. Add a file from this machine, or keep a shot that is already on the page.</p>
+                  <p className="text-xs leading-relaxed text-muted">The first image is the one shown on the market, the featured hero, and the collection card. A new image is added at the end, so the first image you add stays that cover until you move another one there. Moving or removing an image saves that choice. Up to eight images and one preview video.</p>
                   {shotRows.map((row, index) => (
-                    <div key={`${row.src}-${index}`} className="grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-2">
+                    <div key={`${row.src}-${index}`} className="grid grid-cols-[72px_minmax(0,1fr)] items-start gap-2">
                       <img src={row.src} alt="" className="h-12 w-[72px] rounded-sm object-cover" />
-                      <input value={row.caption} onChange={(event) => setShotRows((rows) => rows.map((item, itemIndex) => itemIndex === index ? { ...item, caption: event.target.value } : item))} className="rounded-md border border-line bg-panel-2 px-2 py-1 text-sm text-white" aria-label="Caption" />
-                      <button type="button" className="text-xs text-pink" onClick={() => setShotRows((rows) => rows.filter((_, itemIndex) => itemIndex !== index))}>Remove</button>
+                      <div className="min-w-0 space-y-1">
+                        <input value={row.caption} onChange={(event) => setShotRows((rows) => rows.map((item, itemIndex) => itemIndex === index ? { ...item, caption: event.target.value } : item))} className="w-full rounded-md border border-line bg-panel-2 px-2 py-1 text-sm text-white" aria-label="Caption" />
+                        <div className="flex flex-wrap gap-2">
+                          {index === 0 ? (
+                            <span className="text-xs text-steam">Shown on the market</span>
+                          ) : (
+                            <button type="button" className="text-xs text-steam" onClick={() => void placeShot(index, 0)}>Show on the market</button>
+                          )}
+                          <button type="button" className="text-xs text-body disabled:opacity-40" disabled={index === 0} onClick={() => void placeShot(index, index - 1)}>Up</button>
+                          <button type="button" className="text-xs text-body disabled:opacity-40" disabled={index === shotRows.length - 1} onClick={() => void placeShot(index, index + 1)}>Down</button>
+                          <button type="button" className="text-xs text-pink" onClick={() => void removeShot(index)}>Remove</button>
+                        </div>
+                      </div>
                     </div>
                   ))}
                   <label className="block text-xs text-muted">
@@ -280,7 +345,7 @@ function money(listing: { price: string; currency: string }) {
           <p className="text-3xl font-semibold text-white">{offer ? money(offer) : `${pulp(game.mintPrice)} PULP`}</p>
           <p className="text-sm text-body">{offer ? `Edition ${offer.edition} is the next copy you can buy. Every other copy is in the list below.` : "No other wallet is listing a copy right now."}</p>
           <p className="text-sm text-muted">{count(game.minted)} of {count(game.maxCopies)} minted · {count(left)} still allowed · royalty {game.royaltyBps / 100}%</p>
-          {held.length > 0 ? <p className="text-sm text-steam">You hold edition {held.join(", ")}. Another copy can still be bought.</p> : null}
+          {showHeld && held.length > 0 ? <p className="text-sm text-steam">You hold edition {held.join(", ")}. Another copy can still be bought.</p> : null}
           {offer && signedIn ? (
             <button
               type="button"
@@ -288,7 +353,7 @@ function money(listing: { price: string; currency: string }) {
               onClick={() =>
                 setSign({
                   title: `Buy edition ${offer.edition}`,
-                  lines: [`Sign a ${wallet.chain === "mainnet" ? "mainnet" : "devnet"} purchase of edition ${offer.edition} for ${money(offer)}.`, "The linked wallet pays. The key lands on that address. Owning one copy does not block the next."],
+                  lines: [`Sign a ${wallet.chain === "mainnet" ? "mainnet" : "devnet"} purchase of edition ${offer.edition} for ${money(offer)}.`, "The connected wallet pays. The key lands on that address. Owning one copy does not block the next."],
                   body: { step: "votea-buy", edition: offer.edition, currency: offer.currency, hash: game.hash },
                 })
               }
@@ -298,14 +363,16 @@ function money(listing: { price: string; currency: string }) {
           ) : (
             <p className="text-sm text-muted">{signedIn ? "Copies you listed yourself use Cancel in the list below." : "Sign in to buy a listed key."}</p>
           )}
-          {creator ? (
+          {actingCreator ? (
             <button
               type="button"
               className="w-full rounded-sm bg-[#3d4450] px-4 py-2.5 text-sm font-semibold text-white"
               onClick={() =>
                 setSign({
                   title: "Request key",
-                  lines: board.requests.length > 0 ? [`${board.requests.length} player${board.requests.length === 1 ? "" : "s"} asked for more keys.`, "Signing mints the next edition and lists it for 60 PULP."] : ["Signing mints the next edition and lists it for 60 PULP."],
+                  lines: board.requests.length > 0
+                    ? [`${board.requests.length} player${board.requests.length === 1 ? "" : "s"} asked for more keys.`, "The connected wallet pays the mint price in PULP. The network fee is ADA. The new edition is listed for 60 PULP."]
+                    : ["The connected wallet pays the mint price in PULP. The network fee is ADA. The new edition is listed for 60 PULP."],
                   body: { step: "votea-fulfill" },
                 })
               }
@@ -317,7 +384,7 @@ function money(listing: { price: string; currency: string }) {
               {board.asked ? "Request sent to the maker" : "Ask the maker for a key"}
             </button>
           ) : null}
-          {creator && board.requests.length > 0 ? (
+          {actingCreator && board.requests.length > 0 ? (
             <ul className="space-y-1 text-xs text-muted">
               {board.requests.map((item) => (
                 <li key={item.id}>{item.name} asked for another key.</li>
@@ -339,18 +406,18 @@ function money(listing: { price: string; currency: string }) {
               <li key={listing.tx} className="flex flex-wrap items-center justify-between gap-3 border-t border-white/5 px-4 py-3 text-sm">
                 <div>
                   <p className="font-medium text-white">Edition {listing.edition}</p>
-                  <p className="text-xs text-muted">Seller {short(listing.seller)}{listing.seller === viewer ? " · your listing" : ""}</p>
+                  <p className="text-xs text-muted">Seller {short(listing.seller)}{mine(listing.seller) ? " · your listing" : ""}</p>
                 </div>
                 <div className="flex items-center gap-3">
                   <p className="font-semibold text-white">{money(listing)}</p>
-                  {listing.seller === viewer ? (
+                  {mine(listing.seller) ? (
                     <button
                       type="button"
                       className="rounded-sm bg-white/10 px-3 py-1.5 text-xs text-white"
                       onClick={() =>
                         setSign({
                           title: `Cancel edition ${listing.edition}`,
-                          lines: ["Signing returns this key to the linked wallet and takes it off the market."],
+                          lines: ["Signing returns this key to the connected wallet and takes it off the market."],
                           body: { step: "votea-cancel", edition: listing.edition, hash: game.hash },
                         })
                       }
@@ -431,14 +498,14 @@ function money(listing: { price: string; currency: string }) {
         <p className="break-all font-mono text-xs text-muted">On-chain {game.hash}</p>
         {pin ? (
           <>
-            <p className="text-body">{pin.match ? "The local pin hash matches this record." : "The local pin does not match this record."}</p>
-            <p className="font-mono text-xs text-muted">Pin {pin.cid} · {pin.bytes.toLocaleString("en-US")} bytes · {pin.scanned ? "Defender clean" : "Scan not recorded"}</p>
+            <p className="text-body">{pin.match ? "The scanned zip hash matches this record." : "The pin does not match this record."}</p>
+            <p className="text-xs text-muted">{pin.bytes.toLocaleString("en-US")} bytes · {pin.scanned ? "Scanned clean" : "Scan not recorded"}{pin.encrypted ? " · Encrypted on IPFS" : ""}</p>
             <ul className="space-y-1">
               {pin.files.map((file) => (
                 <li key={file.name} className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-white">{file.name}</span>
                   {held.length > 0 ? (
-                    <a className="text-steam" href={`/api/download?hash=${game.hash}&file=${encodeURIComponent(file.name)}`}>Download</a>
+                    <KeyDownload hash={game.hash} name={file.name} className="text-steam" />
                   ) : (
                     <span className="font-mono text-[11px] text-muted">{file.sha256.slice(0, 16)}…</span>
                   )}
@@ -447,7 +514,7 @@ function money(listing: { price: string; currency: string }) {
             </ul>
           </>
         ) : (
-          <p className="text-muted">This record has no local pin yet. Publish scans and pins the Windows export before the key can be checked.</p>
+          <p className="text-muted">This record has no pin yet. Publish scans the zip, encrypts it, and pins it before a key can open it.</p>
         )}
       </section>
 

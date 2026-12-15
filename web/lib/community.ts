@@ -178,6 +178,20 @@ export function markNotesRead(sub: string) {
   save(store);
 }
 
+function isImageShot(src: string): boolean {
+  return !src.split("?")[0].toLowerCase().endsWith(".mp4");
+}
+
+/** First gallery image for each hash. That image is the market, featured, and collection cover. */
+export function galleryCovers(): Record<string, string> {
+  const covers: Record<string, string> = {};
+  for (const page of load().pages) {
+    const shot = page.shots.find((item) => isImageShot(item.src));
+    if (shot) covers[page.hash] = shot.src;
+  }
+  return covers;
+}
+
 function cleanShots(value: unknown): Shot[] {
   if (!Array.isArray(value)) return [];
   const shots: Shot[] = [];

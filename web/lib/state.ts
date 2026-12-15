@@ -1,5 +1,5 @@
 import { deserializeDatum } from "@meshsdk/core";
-import { scriptHashToBech32 } from "@meshsdk/core-cst";
+import { unstable_noStore as noStore } from "next/cache";
 import {
   claimedListOnDatum,
   decodeGame,
@@ -13,11 +13,11 @@ import {
   type State,
 } from "bizarrepulp-off-chain/desk";
 
+import { chainSnapshot, deskScriptHashes, scriptAddress } from "./chain-cache";
 import { hexText, pulp } from "./format";
-import { LOCAL_SCRIPTS } from "./local-devnet";
-import { MAINNET_POLICIES, MAINNET_SCRIPTS } from "./mainnet";
-import { PREPROD_POLICIES, PREPROD_SCRIPTS } from "./preprod";
-import { addressUtxos, cardanoNetwork, chainTip, providerLabel, type ChainUtxo } from "./provider";
+import { MAINNET_POLICIES } from "./mainnet";
+import { PREPROD_POLICIES } from "./preprod";
+import { addressUtxos, cardanoNetwork, chainMode, chainTip, providerLabel, type ChainUtxo } from "./provider";
 import type { Press } from "./types";
 
 type YanoUtxo = ChainUtxo & {
@@ -46,39 +46,8 @@ export function indexerUrl(): string {
   return providerLabel();
 }
 
-function activeScripts() {
-  const network = cardanoNetwork();
-  if (network === "preprod") {
-    return {
-      ...LOCAL_SCRIPTS,
-      protocol: PREPROD_SCRIPTS.protocol,
-      game: PREPROD_SCRIPTS.game,
-      market: PREPROD_SCRIPTS.market,
-      position: PREPROD_SCRIPTS.position,
-      proposal: PREPROD_SCRIPTS.proposal,
-      voucher: PREPROD_SCRIPTS.voucher,
-    };
-  }
-  if (network === "mainnet") {
-    return {
-      ...LOCAL_SCRIPTS,
-      protocol: MAINNET_SCRIPTS.protocol,
-      game: MAINNET_SCRIPTS.game,
-      market: MAINNET_SCRIPTS.market,
-      position: MAINNET_SCRIPTS.position,
-      proposal: MAINNET_SCRIPTS.proposal,
-      voucher: MAINNET_SCRIPTS.voucher,
-    };
-  }
-  return LOCAL_SCRIPTS;
-}
-
-function scriptAddress(hash: string): string {
-  const networkId = cardanoNetwork() === "mainnet" ? 1 : 0;
-  return String(scriptHashToBech32(hash, undefined, networkId, false));
-}
-
-async function utxos(hash: string): Promise<YanoUtxo[]> {
+function utxos(hash: string, cached: Record<string, YanoUtxo[]> | null): Promise<YanoUtxo[]> {
+  if (cached && Object.hasOwn(cached, hash)) return Promise.resolve(cached[hash] ?? []);
   return addressUtxos(scriptAddress(hash));
 }
 
@@ -143,7 +112,7 @@ function pulpUnits(value: bigint, legacy: boolean): string {
 function present(state: State, tx: string, rosterOnChain: boolean, legacy: boolean, claimedCount: number): Press["protocol"] {
   const { params, buckets, ids } = state;
   return {
-    address: scriptAddress(activeScripts().protocol),
+    address: scriptAddress(deskScriptHashes().protocol),
     tx,
     pulpPolicy: ids.pulpPolicy,
     keyPolicy: ids.keyPolicy,
@@ -198,25 +167,44 @@ function present(state: State, tx: string, rosterOnChain: boolean, legacy: boole
 }
 
 export async function loadChain(): Promise<{ press: Press; state: State | null }> {
+  noStore();
   const indexer = indexerUrl();
-  const scripts = activeScripts();
+  const scripts = deskScriptHashes();
   const press: Press = { ...EMPTY, indexer, games: [], listings: [], proposals: [], positions: [], vouchers: [] };
   let state: State | null = null;
-  try {
-    const block = await chainTip();
-    press.online = true;
-    press.slot = block.slot;
-    press.height = block.height;
-    press.epoch = block.epoch;
-  } catch {
-    press.online = false;
-    press.note = "The chain provider is not answering.";
-    return { press, state: null };
+  let quiet = false;
+  let cached: Record<string, YanoUtxo[]> | null = null;
+  if (chainMode() === "yano") {
+    try {
+      const block = await chainTip();
+      press.online = true;
+      press.slot = block.slot;
+      press.height = block.height;
+      press.epoch = block.epoch;
+    } catch {
+      press.online = false;
+      press.note = "The chain provider is not answering.";
+      return { press, state: null };
+    }
+  } else {
+    try {
+      const got = await chainSnapshot();
+      cached = got.snapshot.utxos;
+      quiet = !got.fresh;
+      press.online = true;
+      press.slot = got.snapshot.tip.slot;
+      press.height = got.snapshot.tip.height;
+      press.epoch = got.snapshot.tip.epoch;
+    } catch {
+      press.online = false;
+      press.note = "The chain provider is not answering.";
+      return { press, state: null };
+    }
   }
 
   let decoded: unknown = null;
   try {
-    const found = await utxos(scripts.protocol);
+    const found = await utxos(scripts.protocol, cached);
     const decodedRows: Array<{ item: (typeof found)[number]; value: unknown; state: State }> = [];
     for (const item of found) {
       const value = datum(item);
@@ -254,7 +242,7 @@ export async function loadChain(): Promise<{ press: Press; state: State | null }
 
   const take = async <T>(hash: string, read: (value: unknown) => T): Promise<Array<{ tx: string; slot: number | null; outputIndex: number | null; value: T }>> => {
     try {
-      const rows = await utxos(hash);
+      const rows = await utxos(hash, cached);
       return rows.flatMap((row) => {
         const value = datum(row);
         if (!value) return [];
@@ -329,5 +317,6 @@ export async function loadChain(): Promise<{ press: Press; state: State | null }
     expire: value.expire.toString(),
   }));
 
+  if (quiet && !press.note) press.note = "Showing the last chain read while the provider is quiet.";
   return { press, state };
 }

@@ -28,13 +28,13 @@ export default function WhitePaperPage() {
         <h1 className="text-4xl font-semibold tracking-tight text-white">BizarrePulp</h1>
         <p className="text-lg text-body">A Better Way to Sell a Video Game</p>
         <p className="text-lg text-body">True Ownership for Games. Continued Support for Developers.</p>
-        <p className="text-sm text-muted">An NFT-key distribution protocol on Cardano. Domain bizarrepulp.com. Token PULP. This release is Mainnet v1 for the hackathon.</p>
+        <p className="text-sm text-muted">An NFT-key distribution protocol on Cardano. Domain bizarrepulp.com. Token PULP. This release is Mainnet v1 for the hackathon, a proof of concept.</p>
       </header>
 
       <section className="space-y-3">
         <h2 className="text-2xl font-semibold text-white">What is BizarrePulp?</h2>
         <p className="text-sm leading-7 text-body">
-          BizarrePulp is a game distribution protocol built on Cardano. Developers publish a game once. The protocol creates a limited-supply collection of NFT keys. Each key grants ownership and download access to that specific edition of the game. The actual game files live on decentralized storage (IPFS / Arweave); only the content hash and public metadata live on-chain.
+          BizarrePulp is a game distribution protocol built on Cardano. Developers publish a game once. The protocol creates a limited-supply collection of NFT keys. Each key grants ownership and download access to that specific edition of the game. The published zip is encrypted and pinned on IPFS as ciphertext. The BizarrePulp server holds the decryption key and grants it only after it checks that the wallet holds a minted NFT for that game. The browser decrypts the download on that machine. Only the content hash and public metadata live on-chain.
         </p>
         <p className="text-sm leading-7 text-body">
           Gamers receive real, transferable ownership. Developers retain control over how many copies exist and continue to earn royalties on every secondary sale. The website (bizarrepulp.com) is the friendly interface; Cardano and the smart contracts are the permanent rules.
@@ -62,13 +62,16 @@ export default function WhitePaperPage() {
       <section className="space-y-3">
         <h2 className="text-2xl font-semibold text-white">How a key works</h2>
         <ol className="list-decimal space-y-3 pl-5 text-sm leading-7 text-body">
-          <li>The maker submits a package. After a malware scan it is pinned. The chain records the content hash, the title, the maximum copies, the royalty, and the mint price.</li>
+          <li>The maker submits a zip. After a malware scan the desk encrypts it and pins only the ciphertext on IPFS. The server holds the decryption key and does not give it out until the requesting wallet holds a minted NFT for this game. The chain records the content hash of the plain zip, the title, the maximum copies, the royalty, and the mint price.</li>
           <li>Each copy is a numbered key. Holding one is the right to download. Early numbers can matter to collectors even if the maker later raises the maximum.</li>
           <li>The maker can raise the maximum. The total updates on the same record.</li>
           <li>A primary sale pays the seller and a 1% platform fee. After the key leaves the maker, a secondary sale also pays the royalty set at mint. The maker chooses that rate from 0% to 49%, and the publish form opens at 5%.</li>
         </ol>
         <p className="text-sm leading-7 text-body">
-          Binaries do not fit in a transaction. The identity is the SHA-256 of the sorted file hashes, with filenames ignored, the shared Godot engine binary left out, and the origin packet left out. Renaming a file is not a new game. Replacing only the origin packet is not a new game. The IPFS CID is metadata. It is not the token name.
+          A key holder downloads through the desk. The desk checks that the signed-in wallet holds an edition NFT for that game hash, then grants the decryption key. The browser fetches the ciphertext from IPFS and decrypts it locally into the original zip. The desk does not send the plain zip for a sealed package. Anyone who only knows the IPFS address gets ciphertext they cannot open. This proof of concept still stores the wrapped key on the BizarrePulp server. A copy of that store, with the wrap secret, can open the pinned files without an NFT. A Cardano datum is public, so the live NFT cannot hold the secret.
+        </p>
+        <p className="text-sm leading-7 text-body">
+          Binaries do not fit in a transaction. The identity is the SHA-256 of the sorted file hashes, with filenames ignored, the shared Godot engine binary left out, and the origin packet left out. Renaming a file is not a new game. Replacing only the origin packet is not a new game. The pinned object is ciphertext. The IPFS CID is metadata. It is not the token name.
         </p>
         <p className="text-sm leading-7 text-body">
           Publishing here is the developer planting that identity, with an origin packet that names their key. A key holder owns that numbered edition and can keep it or sell it. Each later sale on this market still pays the royalty set at mint. Someone else cannot register the same game files under a new name and take that royalty. A straight copy, a deleted packet, or a replacement packet all point back at the body already on the press, and that second collection is refused.
@@ -209,7 +212,8 @@ export default function WhitePaperPage() {
       <section className="space-y-3">
         <h2 className="text-2xl font-semibold text-white">Roadmap</h2>
         <ul className="space-y-2 text-sm leading-7 text-body">
-          <li><span className="text-white">Mainnet v1, hackathon.</span> This release. Marketplace, pin, and this page sit on the PULP NFT-key contracts. Royalties, pools, jury, and DAO rules ship with the mint.</li>
+          <li><span className="text-white">Mainnet v1, hackathon.</span> This release is a proof of concept. The marketplace, the encrypted IPFS pin, and this page sit on the PULP NFT-key contracts. The desk checks the NFT and releases the decryption key. Royalties, pools, jury, and DAO rules ship with the mint.</li>
+          <li><span className="text-white">Midnight redeployment.</span> The next step. A Compact contract on Midnight keeps each decryption key in the holder&apos;s private state and carries it to the next holder, encrypted to that holder&apos;s key. The shielded NFT is the proof of ownership. The public ledger stores a commitment, not the raw key. That redeployment removes the BizarrePulp server as the only place the key can be taken. The live Cardano contracts stay the proof of concept. This is a new deployment, not a change to those contracts.</li>
           <li><span className="text-white">The site.</span> Continued front-end work and tighter security before a larger audience.</li>
           <li><span className="text-white">Adoption.</span> Store redesign, optional stricter age check, near-copy hold, reports, and opening stake pools. Each is a site or operator step in front of rules already deployed.</li>
           <li><span className="text-white">Template games.</span> Godot web fork with origin-royalties contract system so developers can allow other to build on their projects and profit from their origin work. More on this later.</li>

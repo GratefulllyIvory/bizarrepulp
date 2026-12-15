@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 
 import type { AccountView } from "@/lib/account-types";
 import type { DeskBalance } from "@/lib/desk-balance";
@@ -26,6 +26,8 @@ const NAV = [
 
 function Banner({ chain }: { chain: string }) {
   const mainnet = chain === "mainnet";
+  const router = useRouter();
+  const catchingUp = useRef(false);
   const [line, setLine] = useState(mainnet ? "Mainnet · reading Koios" : "Local devnet · reading Yano");
 
   useEffect(() => {
@@ -39,6 +41,7 @@ function Banner({ chain }: { chain: string }) {
           slot?: number | null;
           height?: number | null;
           epoch?: number | null;
+          catchingUp?: boolean;
         };
         if (gone) return;
         const indexer = body.indexer || "provider";
@@ -47,6 +50,11 @@ function Banner({ chain }: { chain: string }) {
             ? `${indexer} · slot ${body.slot ?? "—"} · block ${body.height ?? "—"} · epoch ${body.epoch ?? "—"}`
             : `${indexer} is not answering`,
         );
+        if (body.catchingUp) catchingUp.current = true;
+        else if (catchingUp.current) {
+          catchingUp.current = false;
+          router.refresh();
+        }
       } catch {
         if (!gone) setLine(mainnet ? "Koios is not answering" : "Yano is not answering on port 7070");
       }
@@ -57,7 +65,7 @@ function Banner({ chain }: { chain: string }) {
       gone = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [mainnet, router]);
 
   return <p className="truncate bg-panel-2 px-4 py-1 text-[12px] text-muted">{line}</p>;
 }

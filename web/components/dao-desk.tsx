@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { BUCKETS, BUCKET_LABELS, type Shares } from "@/lib/dao-share";
+import { pulp } from "@/lib/format";
 
 import { btnPrimary } from "./ui";
 
@@ -85,7 +86,7 @@ export function DaoDesk({ part = "all" }: { part?: "all" | "open" | "propose" })
           Voting power is a log curve of the PULP on the linked wallet. 1 PULP is the bottom. 1,000,000 PULP, about $1,000 at the current floor and a $0.10 ADA price, is the cap of 5. Catalyst&apos;s live fund uses a cube root of stake. This desk uses the log cap instead. Your power is {data ? data.power.toFixed(2) : "…"} from {data ? data.pulp.toLocaleString("en-US") : "…"} PULP.
         </p>
         <p className="mt-2 text-sm text-muted">
-          The project publish date is {data?.publish ?? "2026-12-11"}. The free-claim bucket is 3,000,000 PULP. It is not refilled, and a vote cannot add to it, so it is not one of these shares. Half of the 49,497,000,000 cut from that old allocation opens in purchasable and half opens in the reward pool. These shares are the opening supply rounded to 0.01%, and the stake share includes the 10,000,000 locked pool. They are fixed at mint. A proposal cannot retarget them. Personal proposals are separate: they need 10 yes voting power and have to fit inside the quarter&apos;s minimum payout of {data ? Number(data.minimum).toLocaleString("en-US") : "…"} PULP, which is 20% of the DAO bucket. A quarter also cannot spend more than 40% of the DAO reserve it opened with.
+          The project publish date is {data?.publish ?? "2026-12-11"}. The free-claim bucket is 3,000,000 PULP. It is not refilled, and a vote cannot add to it, so it is not one of these shares. Half of the 49,497,000,000 cut from that old allocation opens in purchasable and half opens in the reward pool. These shares are the opening supply rounded to 0.01%, and the stake share includes the 10,000,000 locked pool. They are fixed at mint. A proposal cannot retarget them. Personal proposals are separate: they need 10 yes voting power and have to fit inside the quarter&apos;s minimum payout of {data ? pulp(data.minimum) : "…"} PULP, which is 20% of the DAO bucket. A quarter also cannot spend more than 40% of the DAO reserve it opened with.
         </p>
         {adopted ? (
           <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">

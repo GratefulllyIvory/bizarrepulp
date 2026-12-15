@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 
+import { pulp } from "@/lib/format";
 import { WALLETS } from "@/lib/local-devnet";
 
 type Asset = { unit: string; quantity: string };
@@ -29,9 +30,36 @@ type WalletApi = {
 };
 
 const WalletContext = createContext<WalletApi | null>(null);
+const WALLET_KEY = "bizarrepulp-wallet";
+
+function savedWallet(): string {
+  try {
+    return sessionStorage.getItem(WALLET_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function rememberWallet(id: string) {
+  try {
+    sessionStorage.setItem(WALLET_KEY, id);
+  } catch {
+    // A private window can refuse storage. The connection still lasts for this page.
+  }
+}
+
+function forgetWallet() {
+  try {
+    sessionStorage.removeItem(WALLET_KEY);
+  } catch {
+    // Nothing stored.
+  }
+}
 
 type BrowserApi = {
   getBalance: () => Promise<Asset[]>;
+  getChangeAddress: () => Promise<string>;
+  getNetworkId: () => Promise<number>;
   getUtxos: () => Promise<unknown[]>;
   signTx: (tx: string, partialSign?: boolean, returnFullTx?: boolean) => Promise<string>;
 };
@@ -41,7 +69,7 @@ function shownFunds(balance: Asset[]): { ada: string; pulp: string } {
   const pulpAsset = balance.find((asset) => asset.unit.endsWith("50554c50") && asset.unit.length > 8);
   return {
     ada: lovelace ? (Number(lovelace.quantity) / 1_000_000).toLocaleString("en-US") : "0",
-    pulp: pulpAsset ? Number(pulpAsset.quantity).toLocaleString("en-US") : "0",
+    pulp: pulpAsset ? pulp(pulpAsset.quantity) : "0",
   };
 }
 
@@ -73,14 +101,35 @@ export function WalletProvider({
 
   useEffect(() => {
     let gone = false;
-    void import("@meshsdk/wallet").then(({ BrowserWallet }) => {
+    void import("@meshsdk/wallet").then(async ({ BrowserWallet }) => {
       if (gone) return;
       const names = BrowserWallet.getInstalledWallets().map((wallet) => wallet.name.toLowerCase());
       setInstalled(names);
+      const saved = mainnet ? savedWallet() : "";
+      if (!saved) return;
+      try {
+        const wallet = await BrowserWallet.enable(saved);
+        if (gone) return;
+        const [address, networkId, balance] = await Promise.all([
+          wallet.getChangeAddress(),
+          wallet.getNetworkId(),
+          wallet.getBalance(),
+        ]);
+        if (networkId !== 1) return;
+        browser.current = wallet;
+        mode.current = "browser";
+        setConnected({ name: saved, address, networkId, balance, ...shownFunds(balance) });
+      } catch {
+        // The extension grant is gone. The menu can connect again.
+      }
     });
     if (!initial && !mainnet) void connectLocal();
     const onFocus = () => {
-      if (mode.current === "browser" || mainnet) return;
+      if (mode.current === "browser") {
+        void refresh();
+        return;
+      }
+      if (mainnet) return;
       void connectLocal();
     };
     window.addEventListener("focus", onFocus);
@@ -114,6 +163,7 @@ export function WalletProvider({
       }
       browser.current = wallet;
       mode.current = "browser";
+      if (mainnet) rememberWallet(id);
       setConnected({ name: id, address, networkId, balance, ...shownFunds(balance) });
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "";
@@ -129,6 +179,10 @@ export function WalletProvider({
   }
 
   async function connectLocal() {
+    if (mainnet) {
+      setError("Connect a browser wallet. This desk does not use the local test key on mainnet.");
+      return;
+    }
     setError(null);
     mode.current = "local";
     browser.current = null;
@@ -152,11 +206,21 @@ export function WalletProvider({
 
   async function refresh() {
     if (mode.current === "browser" && browser.current) {
-      const balance = await browser.current.getBalance();
-      const funds = shownFunds(balance);
-      setConnected((current) => (current ? { ...current, balance, ...funds } : current));
+      try {
+        const [address, networkId, balance] = await Promise.all([
+          browser.current.getChangeAddress(),
+          browser.current.getNetworkId(),
+          browser.current.getBalance(),
+        ]);
+        if (mainnet && networkId !== 1) return;
+        const funds = shownFunds(balance);
+        setConnected((current) => (current ? { ...current, address, networkId, balance, ...funds } : current));
+      } catch {
+        // The extension is locked or busy. The last balance stays on screen.
+      }
       return;
     }
+    if (mainnet) return;
     await connectLocal();
   }
 
@@ -171,7 +235,7 @@ export function WalletProvider({
   }
 
   return (
-    <WalletContext.Provider value={{ chain, installed, connected, error, connect, connectLocal, refresh, disconnect: () => { mode.current = "none"; browser.current = null; setConnected(null); }, utxos, signTx }}>
+    <WalletContext.Provider value={{ chain, installed, connected, error, connect, connectLocal, refresh, disconnect: () => { mode.current = "none"; browser.current = null; forgetWallet(); setConnected(null); }, utxos, signTx }}>
       {children}
     </WalletContext.Provider>
   );

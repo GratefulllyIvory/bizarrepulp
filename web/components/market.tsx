@@ -3,15 +3,24 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import { packageArt } from "@/lib/daegon-package";
-import { artFor } from "@/lib/storefront";
+import { EditionChips } from "@/components/edition-chips";
 import { count, pulp, short } from "@/lib/format";
 import { byMint, byOrigin, matchesTitle } from "@/lib/search";
 import type { Press } from "@/lib/types";
 
 import { FundsLine } from "./wallet";
 
-export function MarketBrowser({ games, listings, initialQuery = "" }: { games: Press["games"]; listings: Press["listings"]; initialQuery?: string }) {
+export function MarketBrowser({
+  games,
+  listings,
+  covers = {},
+  initialQuery = "",
+}: {
+  games: Press["games"];
+  listings: Press["listings"];
+  covers?: Record<string, string>;
+  initialQuery?: string;
+}) {
   const [query, setQuery] = useState(initialQuery);
   const [pay, setPay] = useState<"all" | "ada" | "pulp">("all");
   const [maxPrice, setMaxPrice] = useState("");
@@ -78,7 +87,7 @@ export function MarketBrowser({ games, listings, initialQuery = "" }: { games: P
         ) : (
           <ul className="grid grid-cols-2 gap-3 xl:grid-cols-3">
             {ordered.map((game) => {
-              const art = artFor(game.title, packageArt(game.hash));
+              const art = covers[game.hash] ?? null;
               const left = BigInt(game.maxCopies) - BigInt(game.minted);
               return (
                 <li key={game.tx}>
@@ -90,6 +99,7 @@ export function MarketBrowser({ games, listings, initialQuery = "" }: { games: P
                     )}
                     <div className="space-y-2 p-3">
                       <h3 className="truncate text-sm font-semibold text-white">{game.title}</h3>
+                      <EditionChips game={game} listings={listings} />
                       <div className="flex items-end justify-between gap-2 text-xs">
                         <span className="text-muted">Mint price</span>
                         <span className="font-medium text-white">{pulp(game.mintPrice)} PULP</span>

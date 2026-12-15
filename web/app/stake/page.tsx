@@ -2,6 +2,8 @@ import { StakeBoard } from "@/components/stake-board";
 import { seatCards } from "@/lib/seat-view";
 import { loadChain } from "@/lib/state";
 
+export const dynamic = "force-dynamic";
+
 export default async function StakePage() {
   const { press } = await loadChain();
   const seats = seatCards(press.protocol);

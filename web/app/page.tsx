@@ -1,13 +1,17 @@
 import Link from "next/link";
 
 import { ratingIndex } from "@/lib/community";
-import { DAEGON_PACKAGE, packageArt } from "@/lib/daegon-package";
+import { DAEGON_PACKAGE } from "@/lib/daegon-package";
+import { EditionChips } from "@/components/edition-chips";
+import { artMap } from "@/lib/desk-art";
 import { ada, count, pulp, short } from "@/lib/format";
 import { packageByHash } from "@/lib/packages";
 import { salesThisMonth } from "@/lib/sales";
 import { cardanoNetwork } from "@/lib/provider";
 import { loadChain } from "@/lib/state";
-import { artFor, storefrontFor } from "@/lib/storefront";
+import { storefrontFor } from "@/lib/storefront";
+
+export const dynamic = "force-dynamic";
 
 const OPENING = [
   ["Platform", 177_870_000_000n * 1_000_000n],
@@ -47,8 +51,11 @@ export default async function HomePage() {
     return (ratings[right.hash] ?? -1) - (ratings[left.hash] ?? -1);
   }).slice(0, 9);
   const featured = ranked[0] ?? null;
+  const covers = artMap(press.games);
+  const featuredArt = featured ? (covers[featured.hash] ?? null) : DAEGON_PACKAGE.splash;
   const featuredPage = featured ? storefrontFor(featured.title) : null;
-  const featuredPin = featured ? packageByHash(featured.hash)?.pin : null;
+  const featuredPack = featured ? packageByHash(featured.hash) : null;
+  const featuredPin = featuredPack?.pin ?? null;
   const mainnet = cardanoNetwork() === "mainnet";
   const demo = !mainnet && !featured;
 
@@ -70,7 +77,11 @@ export default async function HomePage() {
       ) : null}
       {!mainnet || featured ? (
       <section className="hero-stage">
-        <img src={featuredPage?.capsule ?? DAEGON_PACKAGE.splash} alt={featured?.title ?? DAEGON_PACKAGE.title} className="hero-art" />
+        {featuredArt ? (
+          <img src={featuredArt} alt={featured?.title ?? DAEGON_PACKAGE.title} className="hero-art" />
+        ) : (
+          <div className="hero-art grid place-items-center bg-panel-2 text-sm text-muted">No image on this record</div>
+        )}
         <div className="hero-shade" />
         <div className="hero-copy">
           <p className="text-[11px] font-semibold tracking-[0.18em] text-steam uppercase">Featured Games · Windows · NFT key</p>
@@ -79,12 +90,15 @@ export default async function HomePage() {
             {featuredPage?.about ?? `Godot ${DAEGON_PACKAGE.editor} ${DAEGON_PACKAGE.preset} export. ${registered ? "This build is registered on the local press. A key names this package." : "This build is the package a key would name. It is not registered on this press."}`}
           </p>
           <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold tracking-wide uppercase">
-            <span className="rounded-sm bg-black/50 px-2 py-1 text-steam">{featuredPin ? "Pinned locally" : demo && DAEGON_PACKAGE.cid ? "Pinned locally" : "Not pinned"}</span>
-            <span className="rounded-sm bg-black/50 px-2 py-1 text-pink">{featured ? "On the press" : DAEGON_PACKAGE.scanned ? "Scanned" : "Not scanned"}</span>
+            <span className="rounded-sm bg-black/50 px-2 py-1 text-steam">{featuredPack?.seal ? "Encrypted on IPFS" : featuredPin ? "Pinned locally" : demo && DAEGON_PACKAGE.cid ? "Pinned locally" : "Not pinned"}</span>
+            {featured ? (
+              <EditionChips game={featured} listings={press.listings} />
+            ) : (
+              <span className="rounded-sm bg-black/50 px-2 py-1 text-pink">{DAEGON_PACKAGE.scanned ? "Scanned" : "Not scanned"}</span>
+            )}
             {featured ? <span className="rounded-sm bg-[#4c6b22] px-2 py-1 text-[#e8ffb0]">{pulp(featured.mintPrice)} PULP</span> : null}
           </div>
           <p className="mt-3 max-w-lg font-mono text-[11px] break-all text-white/70">{featured ? featured.hash : hash}</p>
-          {featuredPin ? <p className="mt-1 max-w-lg font-mono text-[11px] break-all text-white/70">Local pin {featuredPin.cid}</p> : demo && DAEGON_PACKAGE.cid ? <p className="mt-1 max-w-lg font-mono text-[11px] break-all text-white/70">Local pin {DAEGON_PACKAGE.cid}</p> : null}
           <div className="mt-4 flex flex-wrap gap-2">
             <Link href={featured ? `/market/${featured.hash}` : "/publish"} className="rounded-sm bg-gradient-to-b from-[#7cbf24] to-[#4c6b22] px-5 py-2.5 text-sm font-semibold text-[#e8ffb0] shadow-[0_0_18px_rgba(190,238,17,0.25)]">
               {featured ? "Open the page" : "Use this package"}
@@ -126,13 +140,14 @@ export default async function HomePage() {
             {ranked.map((game) => (
               <li key={game.tx}>
                 <Link href={`/market/${game.hash}`} className="capsule block overflow-hidden bg-panel">
-                  {artFor(game.title, packageArt(game.hash)) ? (
-                    <img src={artFor(game.title, packageArt(game.hash)) ?? ""} alt="" className="aspect-[2/1] w-full object-cover" />
+                  {covers[game.hash] ? (
+                    <img src={covers[game.hash]} alt="" className="aspect-[2/1] w-full object-cover" />
                   ) : (
                     <div className="grid aspect-[2/1] place-items-center bg-panel-2 px-3 text-center text-sm text-muted">No store art on this record</div>
                   )}
                   <div className="flex items-end justify-between gap-3 px-3 py-3">
                     <div className="min-w-0">
+                      <EditionChips game={game} listings={press.listings} className="mb-2" />
                       <p className="truncate font-medium text-white">{game.title}</p>
                       <p className="text-xs text-muted">
                         {sales[game.hash] ?? 0} sold this month · {count(game.minted)} / {count(game.maxCopies)} minted

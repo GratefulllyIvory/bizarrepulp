@@ -14,3 +14,10 @@ export function pulpAmount(value: string): number {
   const amount = Number(value.replace(/,/g, ""));
   return Number.isFinite(amount) ? amount : 0;
 }
+
+/** `raw` is base units. 1 PULP = 1,000,000 base units. The curve takes whole PULP. */
+export function votingPowerBase(raw: string): number {
+  const base = Number(raw.replace(/,/g, ""));
+  if (!Number.isFinite(base)) return 0;
+  return votingPower(base / 1_000_000);
+}

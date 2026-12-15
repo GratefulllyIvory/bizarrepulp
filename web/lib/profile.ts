@@ -1,9 +1,10 @@
 import { resolvePaymentKeyHash } from "@meshsdk/core";
 import { keyName } from "bizarrepulp-off-chain/desk";
 
-import { packageArt } from "./daegon-package";
+import { galleryCovers } from "./community";
+import { deskArt } from "./desk-art";
 import { packageByHash } from "./packages";
-import { artFor } from "./storefront";
+import { pulp as formatPulp } from "./format";
 import { addressUtxos } from "./provider";
 import { indexerUrl, loadChain } from "./state";
 
@@ -66,6 +67,7 @@ export async function loadProfile(address: string): Promise<ProfileHoldings> {
   const pulpUnit = press.protocol ? `${press.protocol.pulpPolicy}50554c50` : "";
   const pulp = pulpUnit ? (totals.get(pulpUnit) ?? 0n) : 0n;
   const keyPolicy = press.protocol?.keyPolicy ?? "";
+  const covers = galleryCovers();
   const activity = await walletActivity(indexer, address, Array.isArray(body) ? body : [], pulpUnit, keyPolicy);
   const collected: CollectedItem[] = [];
   for (const [unit, quantity] of totals) {
@@ -93,7 +95,7 @@ export async function loadProfile(address: string): Promise<ProfileHoldings> {
       detail: game
         ? `Edition ${edition} of ${game.maxCopies}. A held key can download and check the Windows build.`
         : "This key does not match a game record on the press.",
-      art: game ? artFor(game.title, packageArt(game.hash)) : null,
+      art: game ? deskArt(game.title, game.hash, covers) : null,
       hash: game?.hash ?? null,
       edition,
       pinned: Boolean(packaged?.pin),
@@ -115,12 +117,12 @@ export async function loadProfile(address: string): Promise<ProfileHoldings> {
       const game = press.games.find((item) => item.hash === listing.gameHash);
       const packaged = game ? packageByHash(game.hash) : null;
       const currency = listing.currency === "ada" ? "ada" : "pulp";
-      const priceLabel = currency === "ada" ? `${Number(listing.price) / 1_000_000} ADA` : `${Number(listing.price).toLocaleString("en-US")} PULP`;
+      const priceLabel = currency === "ada" ? `${Number(listing.price) / 1_000_000} ADA` : `${formatPulp(listing.price)} PULP`;
       collected.push({
         id: listing.tx,
         title: game?.title ?? "Listed key",
         detail: `Edition ${listing.edition} is listed for ${priceLabel}. Cancel the listing to bring the key back.`,
-        art: game ? artFor(game.title, packageArt(game.hash)) : null,
+        art: game ? deskArt(game.title, game.hash, covers) : null,
         hash: listing.gameHash,
         edition: listing.edition,
         pinned: Boolean(packaged?.pin),
@@ -143,7 +145,7 @@ export async function loadProfile(address: string): Promise<ProfileHoldings> {
     : [];
   return {
     ada: (Number(lovelace) / 1_000_000).toLocaleString("en-US"),
-    pulp: Number(pulp).toLocaleString("en-US"),
+    pulp: formatPulp(pulp),
     pulpRaw: pulp.toString(),
     collected,
     created,
@@ -173,7 +175,7 @@ function unspentActivity(utxos: Utxo[], pulpUnit: string, keyPolicy: string): Wa
   }
   return [...groups.entries()].slice(0, 20).map(([hash, group]) => {
     const parts = [`${adaLabel(group.lovelace)} ADA`];
-    if (group.pulp > 0n) parts.push(`${Number(group.pulp).toLocaleString("en-US")} PULP`);
+    if (group.pulp > 0n) parts.push(`${formatPulp(group.pulp)} PULP`);
     if (group.keys > 0) parts.push(group.keys === 1 ? "1 key" : `${group.keys} keys`);
     return { hash, summary: `Still at this wallet: ${parts.join(" · ")}` };
   });

@@ -2,7 +2,7 @@ import { readSession } from "@/lib/account-server";
 import { addAllocation, addSpend, board, BUCKETS, castVote, type Bucket, spendStatus } from "@/lib/dao-board";
 import { loadProfile } from "@/lib/profile";
 import { loadChain } from "@/lib/state";
-import { pulpAmount, votingPower } from "@/lib/voting";
+import { votingPower } from "@/lib/voting";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +12,8 @@ async function viewer() {
   if (session?.address) {
     try {
       const profile = await loadProfile(session.address);
-      pulp = pulpAmount(profile.pulpRaw);
+      const whole = BigInt(profile.pulpRaw || "0") / 1_000_000n;
+      pulp = whole > 1_000_000n ? 1_000_000 : Number(whole);
     } catch {
       pulp = 0;
     }
