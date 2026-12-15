@@ -1,12 +1,10 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
 
 import { readSession } from "@/lib/account-server";
 import { sealZip } from "@/lib/content-crypt";
 import { isZip, scanZip, zipName } from "@/lib/malware-scan";
 import { cleanPackage, savePinnedPackage } from "@/lib/packages";
-import { pinDirectory, publishCiphertext } from "@/lib/pin-store";
+import { publishCiphertext } from "@/lib/pin-store";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 180;
@@ -46,13 +44,10 @@ export async function POST(request: Request) {
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     const sealed = sealZip(bytes);
     const ipfs = await publishCiphertext(sealed.body);
-    const folder = path.join(pinDirectory(), sha256);
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(path.join(folder, "package.enc"), sealed.body);
     const title = named.replace(/\.zip$/i, "").slice(0, 80) || "Package";
     savePinnedPackage({
       title,
-      directory: folder,
+      directory: "",
       files: [{ name: named, bytes: bytes.length, sha256 }],
       scan: { clean: true, at: new Date().toISOString(), detail: scan.detail },
       pin: { cid: ipfs, sha256, bytes: bytes.length },

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { sealZip } from "../lib/content-crypt.ts";
@@ -15,14 +15,6 @@ function dataFile(): string {
   const dir = process.env.PULP_DATA_DIR?.trim();
   if (!dir) throw new Error("NO_DATA_DIR");
   return path.join(dir, "bizarrepulp-packages.json");
-}
-
-function pinDir(): string {
-  const chosen = process.env.PULP_PIN_DIR?.trim();
-  if (chosen) return chosen;
-  const dir = process.env.PULP_DATA_DIR?.trim();
-  if (!dir) throw new Error("NO_DATA_DIR");
-  return path.join(dir, "pins");
 }
 
 async function publishCiphertext(bytes: Buffer): Promise<string> {
@@ -73,14 +65,11 @@ for (const [hash, packaged] of Object.entries(packages)) {
   }
   const zip = sealZip(plain);
   const ipfs = await publishCiphertext(zip.body);
-  const folder = path.join(pinDir(), digest);
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(path.join(folder, "package.enc"), zip.body);
-  packaged.directory = folder;
+  packaged.directory = "";
   packaged.pin = { cid: ipfs, sha256: digest, bytes: plain.length };
   packaged.seal = { iv: zip.iv, wrappedKey: zip.wrappedKey, cipherName: "package.enc", cipherBytes: zip.body.length, ipfs };
   writeFileSync(file, `${JSON.stringify(document, null, 2)}\n`);
-  if (source !== path.join(folder, "package.enc")) unlinkSync(source);
+  unlinkSync(source);
   sealed += 1;
   console.log("SEALED", digest.slice(0, 8), "bytes", plain.length, "cipher", zip.body.length);
 }

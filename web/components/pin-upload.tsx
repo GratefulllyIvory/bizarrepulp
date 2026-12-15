@@ -46,7 +46,7 @@ export function PinUpload() {
       <p className="text-[11px] font-semibold tracking-wide text-steam uppercase">Real pin</p>
       <h2 className="text-lg font-semibold text-white">Pin a package</h2>
       <p className="text-sm leading-relaxed text-body">
-        Upload one zip, up to 200 MB. This server scans it, encrypts it, and pins the encrypted file on IPFS. A threat, a bad zip, or a missing scanner is refused and nothing is stored. The SHA-256 of the plain zip is the package hash to register. Anyone who finds the IPFS address downloads ciphertext. A wallet that holds a key for that hash receives the decryption key. Sign in first.
+        Upload one zip, up to 200 MB. This server scans it, encrypts it, and pins the encrypted file on IPFS. The desk does not keep the encrypted file. A threat, a bad zip, or a missing scanner is refused and nothing is stored. The SHA-256 of the plain zip is the package hash to register. Anyone who finds the IPFS address downloads ciphertext. A wallet that holds a key for that hash receives the decryption key. Sign in first.
       </p>
       <input
         type="file"

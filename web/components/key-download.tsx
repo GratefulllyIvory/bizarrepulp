@@ -2,7 +2,13 @@
 
 import { useState } from "react";
 
-const GATEWAYS = ["https://ipfs.io/ipfs/", "https://dweb.link/ipfs/", "https://w3s.link/ipfs/"];
+const GATEWAYS = [
+  "https://ipfs.io/ipfs/",
+  "https://dweb.link/ipfs/",
+  "https://w3s.link/ipfs/",
+  "https://gateway.pinata.cloud/ipfs/",
+  "https://nftstorage.link/ipfs/",
+];
 
 function bufferOf(value: string): ArrayBuffer {
   const bin = atob(value);
@@ -52,11 +58,7 @@ export function KeyDownload({ hash, name, className = "" }: { hash: string; name
           }
         }
       }
-      if (!cipher) {
-        const fallback = await fetch(`/api/download?hash=${encodeURIComponent(hash)}&file=${encodeURIComponent(name)}&mode=cipher`, { method: "POST" });
-        if (!fallback.ok) throw new Error("The encrypted file did not download.");
-        cipher = await fallback.arrayBuffer();
-      }
+      if (!cipher) throw new Error("The encrypted file is on IPFS and did not come back from a gateway. The desk does not keep a copy.");
       const cryptoKey = await crypto.subtle.importKey("raw", bufferOf(meta.key), "AES-GCM", false, ["decrypt"]);
       const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bufferOf(meta.iv) }, cryptoKey, cipher);
       save(plain, meta.name || name);

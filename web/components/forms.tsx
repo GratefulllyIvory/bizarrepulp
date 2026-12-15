@@ -431,7 +431,7 @@ export function PublishForm({ press }: { press: Press }) {
         </section>
         )}
         <p className="text-sm leading-relaxed text-body">
-          Upload the zip above before this form. The desk scans that zip, encrypts it, and pins the encrypted file on IPFS. The package hash is the SHA-256 of the plain zip. The developer pays the mint in PULP, so this field opens at 6, the minimum. Every mint price has to be a whole number of PULP that divides by 6 with no remainder. The protocol splits each mint into sixths — 3 purchasable, 1 to the DAO, 1 to stake, and 1 to rewards — so a price with a remainder cannot be recorded. Royalty is {min}% to {max}%, set here and kept. Register on mainnet asks the connected wallet to sign the game record.
+          Upload the zip above before this form. The desk scans that zip, encrypts it, and pins the encrypted file on IPFS. The desk does not keep the encrypted file. The package hash is the SHA-256 of the plain zip. The developer pays the mint in PULP, so this field opens at 6, the minimum. Every mint price has to be a whole number of PULP that divides by 6 with no remainder. The protocol splits each mint into sixths — 3 purchasable, 1 to the DAO, 1 to stake, and 1 to rewards — so a price with a remainder cannot be recorded. Royalty is {min}% to {max}%, set here and kept. Register on mainnet asks the connected wallet to sign the game record.
         </p>
         <div className={`grid gap-4 ${acknowledged ? "" : "pointer-events-none opacity-40"}`}>
           <Field label="Title">

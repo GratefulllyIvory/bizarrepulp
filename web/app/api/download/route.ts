@@ -57,16 +57,7 @@ export async function POST(request: Request) {
   if (gate.error) return gate.error;
   if (packaged.seal?.ipfs) {
     if (mode === "cipher") {
-      const full = path.join(packaged.directory, packaged.seal.cipherName);
-      if (path.basename(full) !== packaged.seal.cipherName) return json({ ok: false, title: "The encrypted file is missing." }, 400);
-      const stream = Readable.toWeb(createReadStream(full)) as ReadableStream;
-      return new Response(stream, {
-        headers: {
-          ...NO_STORE,
-          "content-type": "application/octet-stream",
-          "content-length": String(packaged.seal.cipherBytes),
-        },
-      });
+      return json({ ok: false, title: "The desk does not keep the encrypted file. Download it from IPFS." }, 410);
     }
     return json({
       ok: true,
